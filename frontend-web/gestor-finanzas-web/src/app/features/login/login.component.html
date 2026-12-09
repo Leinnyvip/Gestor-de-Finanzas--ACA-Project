@@ -1,0 +1,30 @@
+<section class="login-wrapper">
+  <form class="login-card" [formGroup]="form" (ngSubmit)="ingresar(false)">
+    <h1>Gestor de Finanzas</h1>
+    <p class="subtitle">Inicia sesión para gestionar tus movimientos </p>
+
+    <label for="correo">Correo electrónico</label>
+    <input id="correo" type="email" formControlName="correo" placeholder="correo@ejemplo.com" />
+    @if (form.controls.correo.touched && form.controls.correo.invalid) {
+      <small class="error">Ingresa un correo electrónico válido.</small>
+    }
+
+    <label for="contrasena">Contraseña</label>
+    <input id="contrasena" type="password" formControlName="contrasena" placeholder="Mínimo 6 caracteres" />
+    @if (form.controls.contrasena.touched && form.controls.contrasena.invalid) {
+      <small class="error">La contraseña debe tener al menos 6 caracteres.</small>
+    }
+
+    @if (errorMensaje()) {
+      <div class="alert-error">{{ errorMensaje() }}</div>
+    }
+
+    <button type="submit" [disabled]="cargando()">
+      {{ cargando() ? 'Ingresando...' : 'Iniciar sesión' }}
+    </button>
+
+    <button type="button" class="btn-secondary" (click)="ingresar(true)" [disabled]="cargando()">
+      Entrar en modo prueba local
+    </button>
+  </form>
+</section>

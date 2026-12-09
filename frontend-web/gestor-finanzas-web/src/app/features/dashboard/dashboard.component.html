@@ -1,0 +1,191 @@
+<div class="dashboard-shell">
+  <header class="topbar">
+    <div>
+      <h1>Gestor de Finanzas - {{ resumenMensual().mes }}</h1>
+      <p>Sesión activa: {{ authService.nombreUsuario() }}</p>
+    </div>
+
+    <div class="topbar-actions">
+      <button type="button" class="btn-outline" (click)="cambiarMes(-1)">Mes anterior</button>
+      <button type="button" class="btn-outline" (click)="cambiarMes(1)">Mes siguiente</button>
+      <button type="button" class="btn-primary" (click)="descargarBalanceMensualPdf()">
+        Descargar PDF mensual
+      </button>
+      <button type="button" class="btn-danger" (click)="authService.logout()">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <section class="kpis-grid">
+    <article class="kpi-card">
+      <span>Ingresos totales</span>
+      <strong class="positive">${{ resumenMensual().ingresosTotales | number:'1.0-0' }}</strong>
+    </article>
+    <article class="kpi-card">
+      <span>Gastos totales</span>
+      <strong class="negative">${{ resumenMensual().gastosTotales | number:'1.0-0' }}</strong>
+    </article>
+    <article class="kpi-card">
+      <span>Ahorro acumulado</span>
+      <strong class="saving">${{ resumenMensual().ahorroTotal | number:'1.0-0' }}</strong>
+    </article>
+    <article class="kpi-card">
+      <span>Balance disponible</span>
+      <strong>${{ resumenMensual().balance | number:'1.0-0' }}</strong>
+    </article>
+  </section>
+
+  <main class="main-grid">
+    <section class="panel">
+      <h2>Calendario mensual</h2>
+      <p class="hint">Haz clic en un día para ver el resumen de sus registros y precargar la fecha.</p>
+
+      <div class="weekdays">
+        <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+      </div>
+
+      <div class="calendar-grid">
+        @for (celda of celdasCalendario(); track $index) {
+          @if (celda.fecha) {
+            <button
+              type="button"
+              class="day-cell"
+              [class.selected]="celda.fecha === diaSeleccionado()"
+              (click)="seleccionarDia(celda.fecha)"
+            >
+              <span class="day-num">{{ celda.diaNumero }}</span>
+              @if (celda.cantidadMovimientos > 0) {
+                <span class="badge">{{ celda.cantidadMovimientos }} reg.</span>
+                <small class="day-balance" [class.negative]="celda.balanceDia < 0">
+                  ${{ celda.balanceDia | number:'1.0-0' }}
+                </small>
+              }
+            </button>
+          } @else {
+            <div class="day-empty"></div>
+          }
+        }
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Resumen del día ({{ resumenDelDia().fecha }})</h2>
+
+      <div class="day-summary-box">
+        <div>
+          <small>Registros del día</small>
+          <strong>{{ resumenDelDia().totalRegistros }}</strong>
+        </div>
+        <div>
+          <small>Ingresos</small>
+          <strong class="positive">${{ resumenDelDia().ingresos | number:'1.0-0' }}</strong>
+        </div>
+        <div>
+          <small>Gastos</small>
+          <strong class="negative">${{ resumenDelDia().gastos | number:'1.0-0' }}</strong>
+        </div>
+        <div>
+          <small>Balance del día</small>
+          <strong>${{ resumenDelDia().balanceDia | number:'1.0-0' }}</strong>
+        </div>
+      </div>
+
+      <h3>Movimientos de la fecha</h3>
+      @if (movimientosDelDia().length === 0) {
+        <p class="empty-msg">No hay movimientos registrados para este día.</p>
+      } @else {
+        <ul class="day-list">
+          @for (mov of movimientosDelDia(); track mov.id ?? $index) {
+            <li>
+              <div>
+                <strong>{{ mov.categoria }}</strong> — {{ mov.descripcion }}
+                <small>({{ mov.tipo }})</small>
+              </div>
+              <span [class.negative]="mov.tipo !== 'INGRESO'" [class.positive]="mov.tipo === 'INGRESO'">
+                {{ mov.tipo === 'INGRESO' ? '+' : '-' }}${{ mov.monto | number:'1.0-0' }}
+              </span>
+            </li>
+          }
+        </ul>
+      }
+
+      <hr class="divider" />
+
+      <h3>Registro rápido</h3>
+      <form class="quick-form" [formGroup]="formulario" (ngSubmit)="registrarMovimiento()">
+        <div class="form-row">
+          <label>
+            Fecha
+            <input type="date" formControlName="fecha" />
+          </label>
+          <label>
+            Tipo
+            <select formControlName="tipo" (change)="cambiarTipo(formulario.controls.tipo.value)">
+              <option value="INGRESO">INGRESO</option>
+              <option value="GASTO">GASTO</option>
+              <option value="AHORRO">AHORRO</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row">
+          <label>
+            Categoría
+            <select formControlName="categoria">
+              @for (cat of categoriasDisponibles(); track cat) {
+                <option [value]="cat">{{ cat }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            Monto
+            <input type="number" formControlName="monto" min="1" />
+          </label>
+        </div>
+
+        <label>
+          Descripción
+          <input type="text" formControlName="descripcion" placeholder="Ej. Pago de servicios o mercado" />
+        </label>
+
+        <button type="submit" class="btn-primary">Guardar movimiento</button>
+      </form>
+    </section>
+  </main>
+
+  <section class="panel history-panel">
+    <div class="history-header">
+      <h2>Historial del mes ({{ resumenMensual().mes }})</h2>
+      <div class="filters">
+        <button type="button" [class.active]="filtroTipo() === 'TODOS'" (click)="filtroTipo.set('TODOS')">Todos</button>
+        <button type="button" [class.active]="filtroTipo() === 'INGRESO'" (click)="filtroTipo.set('INGRESO')">Ingresos</button>
+        <button type="button" [class.active]="filtroTipo() === 'GASTO'" (click)="filtroTipo.set('GASTO')">Gastos</button>
+        <button type="button" [class.active]="filtroTipo() === 'AHORRO'" (click)="filtroTipo.set('AHORRO')">Ahorro</button>
+      </div>
+    </div>
+
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Tipo</th>
+          <th>Categoría</th>
+          <th>Descripción</th>
+          <th>Monto</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of movimientosFiltradosMes(); track item.id ?? $index) {
+          <tr>
+            <td>{{ item.fecha }}</td>
+            <td>{{ item.tipo }}</td>
+            <td>{{ item.categoria }}</td>
+            <td>{{ item.descripcion }}</td>
+            <td [class.positive]="item.tipo === 'INGRESO'" [class.negative]="item.tipo !== 'INGRESO'">
+              ${{ item.monto | number:'1.0-0' }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+</div>
