@@ -1,5 +1,5 @@
 <section class="login-wrapper">
-  <form class="login-card" [formGroup]="form" (ngSubmit)="ingresar(false)">
+  <form class="login-card" [formGroup]="form" (ngSubmit)="ingresar()">
     <h1>Gestor de Finanzas</h1>
     <p class="subtitle">Inicia sesión para gestionar tus movimientos </p>
 
@@ -23,7 +23,7 @@
       {{ cargando() ? 'Ingresando...' : 'Iniciar sesión' }}
     </button>
 
-    <button type="button" class="btn-secondary" (click)="ingresar(true)" [disabled]="cargando()">
+    <button type="button" class="btn-secondary" (click)="ingresar()" [disabled]="cargando()">
       Entrar en modo prueba local
     </button>
   </form>

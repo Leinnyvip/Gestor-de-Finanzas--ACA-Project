@@ -1,9 +1,17 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/services/auth.service';
 import { PdfReportService } from '../../core/services/pdf-report.service';
-import { Movimiento, TipoMovimiento } from '../../shared/models/finanzas.model';
+import {
+  Categoria,
+  FinanzasService,
+  Movimiento as MovimientoApi,
+  MovimientoCreate,
+  TipoMovimiento,
+} from '../../core/services/finanzas.service';
+import { Movimiento } from '../../shared/models/finanzas.model';
 
 interface CeldaCalendario {
   fecha: string | null; // YYYY-MM-DD
@@ -19,48 +27,30 @@ interface CeldaCalendario {
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.scss',
 })
-export class DashboardComponent {
-  readonly categoriasIngreso = ['Salario', 'Freelance', 'Ventas', 'Otros ingresos'];
-  readonly categoriasGasto = ['Arriendo', 'Servicios', 'Mercado', 'Transporte', 'Salud'];
-  readonly categoriasAhorro = ['Emergencias', 'Meta mensual', 'Inversión'];
+export class DashboardComponent implements OnInit {
+  readonly categoriasBackend = signal<Categoria[]>([]);
+  readonly cargando = signal(false);
+  readonly guardando = signal(false);
+  readonly errorMensaje = signal<string | null>(null);
 
   readonly mesActual = signal<string>(this.obtenerMesHoy()); // YYYY-MM
   readonly diaSeleccionado = signal<string>(this.obtenerFechaHoy()); // YYYY-MM-DD
   readonly filtroTipo = signal<'TODOS' | TipoMovimiento>('TODOS');
   readonly tipoActual = signal<TipoMovimiento>('GASTO');
 
-  readonly movimientos = signal<Movimiento[]>([
-    {
-      id: 1,
-      fecha: this.obtenerFechaHoy(),
-      tipo: 'INGRESO',
-      categoria: 'Salario',
-      monto: 3500000,
-      descripcion: 'Pago mensual',
-    },
-    {
-      id: 2,
-      fecha: this.obtenerFechaHoy(),
-      tipo: 'GASTO',
-      categoria: 'Arriendo',
-      monto: 1200000,
-      descripcion: 'Arriendo apartamento',
-    },
-  ]);
+  readonly movimientos = signal<Movimiento[]>([]);
 
   readonly formulario = this.fb.nonNullable.group({
     fecha: [this.obtenerFechaHoy(), Validators.required],
     tipo: ['GASTO' as TipoMovimiento, Validators.required],
-    categoria: ['Arriendo', Validators.required],
+    id_categoria: [0, [Validators.required, Validators.min(1)]],
     monto: [0, [Validators.required, Validators.min(1)]],
     descripcion: ['', [Validators.required, Validators.minLength(3)]],
   });
 
-  readonly categoriasDisponibles = computed<string[]>(() => {
+  readonly categoriasDisponibles = computed<Categoria[]>(() => {
     const tipo = this.tipoActual();
-    if (tipo === 'INGRESO') return this.categoriasIngreso;
-    if (tipo === 'GASTO') return this.categoriasGasto;
-    return this.categoriasAhorro;
+    return this.categoriasBackend().filter((c) => c.tipo === tipo);
   });
 
   readonly movimientosDelMes = computed(() =>
@@ -152,26 +142,66 @@ export class DashboardComponent {
     return celdas;
   });
 
-  constructor(
-  private readonly fb: FormBuilder,
-  public readonly authService: AuthService,
-  private readonly pdfService: PdfReportService
-) {
-  this.formulario.controls.tipo.valueChanges.subscribe((nuevoTipo) => {
-    this.tipoActual.set(nuevoTipo);
-    const lista =
-      nuevoTipo === 'INGRESO'
-        ? this.categoriasIngreso
-        : nuevoTipo === 'GASTO'
-        ? this.categoriasGasto
-        : this.categoriasAhorro;
-
-    const categoriaActual = this.formulario.controls.categoria.value;
-    if (!lista.includes(categoriaActual)) {
-      this.formulario.controls.categoria.setValue(lista[0]);
-    }
-  });
+  limpiarMontoAlEnfocar(): void {
+  const control = this.formulario.controls.monto;
+  if (control.value === 0 || control.value === null) {
+    control.setValue(null as unknown as number, { emitEvent: false });
+  }
 }
+
+restaurarMontoSiVacio(): void {
+  const control = this.formulario.controls.monto;
+  if (control.value === null || control.value === ('' as unknown as number) || Number.isNaN(Number(control.value))) {
+    control.setValue(0);
+  }
+}
+
+  constructor(
+    private readonly fb: FormBuilder,
+    public readonly authService: AuthService,
+    private readonly pdfService: PdfReportService,
+    private readonly finanzasService: FinanzasService
+  ) {
+    this.formulario.controls.tipo.valueChanges.subscribe((nuevoTipo) => {
+      this.tipoActual.set(nuevoTipo);
+      this.sincronizarCategoriaPorDefecto(nuevoTipo);
+    });
+  }
+
+  ngOnInit(): void {
+    this.cargarDatosIniciales();
+  }
+
+  cargarDatosIniciales(): void {
+    this.cargando.set(true);
+    this.errorMensaje.set(null);
+
+    this.finanzasService.obtenerCategorias().subscribe({
+      next: (cats) => {
+        this.categoriasBackend.set(cats);
+        this.sincronizarCategoriaPorDefecto(this.tipoActual());
+      },
+      error: (err: HttpErrorResponse) => {
+        this.errorMensaje.set(err.error?.detail || 'No se pudieron cargar las categorías.');
+      },
+    });
+
+    this.cargarMovimientos();
+  }
+
+  cargarMovimientos(): void {
+    this.cargando.set(true);
+    this.finanzasService.obtenerMovimientos().subscribe({
+      next: (items) => {
+        this.movimientos.set(items.map((item) => this.mapearMovimiento(item)));
+        this.cargando.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.cargando.set(false);
+        this.errorMensaje.set(err.error?.detail || 'No se pudieron cargar los movimientos.');
+      },
+    });
+  }
 
   cambiarMes(delta: number): void {
     const [anioStr, mesStr] = this.mesActual().split('-');
@@ -189,39 +219,78 @@ export class DashboardComponent {
 
   cambiarTipo(tipo: TipoMovimiento): void {
     this.tipoActual.set(tipo);
-    const lista =
-      tipo === 'INGRESO'
-        ? this.categoriasIngreso
-        : tipo === 'GASTO'
-        ? this.categoriasGasto
-        : this.categoriasAhorro;
-
-    this.formulario.patchValue({ tipo, categoria: lista[0] });
+    this.formulario.patchValue({ tipo });
+    this.sincronizarCategoriaPorDefecto(tipo);
   }
 
   registrarMovimiento(): void {
+    this.errorMensaje.set(null);
+
     if (this.formulario.invalid) {
       this.formulario.markAllAsTouched();
       return;
     }
 
     const raw = this.formulario.getRawValue();
-    const nuevo: Movimiento = {
-      id: Date.now(),
-      fecha: raw.fecha,
-      tipo: raw.tipo,
-      categoria: raw.categoria,
-      monto: Number(raw.monto),
+    const payload: MovimientoCreate = {
+      id_categoria: Number(raw.id_categoria),
       descripcion: raw.descripcion.trim(),
+      monto: Number(raw.monto),
+      tipo: raw.tipo,
+      fecha_movimiento: raw.fecha,
     };
 
-    this.movimientos.update((actuales) => [nuevo, ...actuales]);
-    this.diaSeleccionado.set(raw.fecha);
-    this.formulario.patchValue({ monto: 0, descripcion: '' });
+    this.guardando.set(true);
+    this.finanzasService.crearMovimiento(payload).subscribe({
+      next: (creado) => {
+        const normalizado = this.mapearMovimiento(creado);
+        this.movimientos.update((actuales) => [normalizado, ...actuales]);
+        this.diaSeleccionado.set(raw.fecha);
+        this.formulario.patchValue({ monto: 0, descripcion: '' });
+        this.guardando.set(false);
+      },
+      error: (err: HttpErrorResponse) => {
+        this.guardando.set(false);
+        this.errorMensaje.set(err.error?.detail || 'No se pudo registrar el movimiento.');
+      },
+    });
+  }
+
+  eliminarMovimiento(id: number): void {
+    this.errorMensaje.set(null);
+    this.finanzasService.eliminarMovimiento(id).subscribe({
+      next: () => {
+        this.movimientos.update((actuales) => actuales.filter((m) => m.id !== id));
+      },
+      error: (err: HttpErrorResponse) => {
+        this.errorMensaje.set(err.error?.detail || 'No se pudo eliminar el movimiento.');
+      },
+    });
   }
 
   descargarBalanceMensualPdf(): void {
     this.pdfService.generarBalanceMensual(this.resumenMensual(), this.movimientosDelMes());
+  }
+
+  private sincronizarCategoriaPorDefecto(tipo: TipoMovimiento): void {
+    const lista = this.categoriasBackend().filter((c) => c.tipo === tipo);
+    const actualId = this.formulario.controls.id_categoria.value;
+    const existeEnLista = lista.some((c) => c.id_categoria === actualId);
+
+    if (!existeEnLista) {
+      this.formulario.controls.id_categoria.setValue(lista[0]?.id_categoria ?? 0);
+    }
+  }
+
+  private mapearMovimiento(item: MovimientoApi): Movimiento {
+    return {
+      id: item.id_movimiento,
+      fecha: item.fecha_movimiento,
+      tipo: item.tipo,
+      categoria: item.categoria_nombre,
+      monto: item.monto,
+      descripcion: item.descripcion,
+    };
   }
 
   private obtenerFechaHoy(): string {

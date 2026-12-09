@@ -1,0 +1,170 @@
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
+
+from database import obtener_conexion
+
+router = APIRouter(prefix="/api/movimientos", tags=["Movimientos"])
+
+
+class MovimientoCreate(BaseModel):
+    id_categoria: int
+    descripcion: str = Field(..., min_length=2, max_length=120)
+    monto: float = Field(..., gt=0)
+    tipo: str = Field(..., pattern="^(INGRESO|GASTO|AHORRO)$")
+    fecha_movimiento: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@router.get("")
+def listar_movimientos(
+    tipo: Optional[str] = Query(default=None),
+    fecha: Optional[str] = Query(default=None),
+):
+    conn = obtener_conexion()
+    try:
+        cursor = conn.cursor()
+        condiciones = []
+        parametros = []
+
+        if tipo:
+            tipo_upper = tipo.upper()
+            if tipo_upper not in ("INGRESO", "GASTO", "AHORRO"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="El tipo debe ser INGRESO, GASTO o AHORRO",
+                )
+            condiciones.append("m.tipo = ?")
+            parametros.append(tipo_upper)
+
+        if fecha:
+            condiciones.append("m.fecha_movimiento = ?")
+            parametros.append(fecha)
+
+        where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+
+        cursor.execute(
+            f"""
+            SELECT
+                m.id_movimiento,
+                m.id_categoria,
+                c.nombre AS categoria_nombre,
+                c.color_hex AS categoria_color,
+                m.descripcion,
+                m.monto,
+                m.tipo,
+                m.fecha_movimiento,
+                m.fecha_registro
+            FROM movimientos m
+            INNER JOIN categorias c ON m.id_categoria = c.id_categoria
+            {where_sql}
+            ORDER BY m.fecha_movimiento DESC, m.id_movimiento DESC
+            """,
+            parametros,
+        )
+        return [dict(row) for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def crear_movimiento(movimiento: MovimientoCreate):
+    conn = obtener_conexion()
+    try:
+        cursor = conn.cursor()
+
+        cursor.execute(
+            "SELECT id_categoria, nombre, tipo FROM categorias WHERE id_categoria = ?",
+            (movimiento.id_categoria,),
+        )
+        categoria = cursor.fetchone()
+        if not categoria:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="La categoría indicada no existe",
+            )
+
+        if categoria["tipo"] != movimiento.tipo:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"La categoría '{categoria['nombre']}' es de tipo {categoria['tipo']}, no {movimiento.tipo}",
+            )
+
+        descripcion_limpia = movimiento.descripcion.strip()
+        cursor.execute(
+            """
+            INSERT INTO movimientos (id_categoria, descripcion, monto, tipo, fecha_movimiento)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                movimiento.id_categoria,
+                descripcion_limpia,
+                movimiento.monto,
+                movimiento.tipo,
+                movimiento.fecha_movimiento,
+            ),
+        )
+        nuevo_id = cursor.lastrowid
+
+        cursor.execute(
+            "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
+            (
+                "CREAR_MOVIMIENTO",
+                f"{movimiento.tipo} de {movimiento.monto} en '{categoria['nombre']}' ({movimiento.fecha_movimiento})",
+            ),
+        )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT
+                m.id_movimiento,
+                m.id_categoria,
+                c.nombre AS categoria_nombre,
+                c.color_hex AS categoria_color,
+                m.descripcion,
+                m.monto,
+                m.tipo,
+                m.fecha_movimiento,
+                m.fecha_registro
+            FROM movimientos m
+            INNER JOIN categorias c ON m.id_categoria = c.id_categoria
+            WHERE m.id_movimiento = ?
+            """,
+            (nuevo_id,),
+        )
+        return dict(cursor.fetchone())
+    finally:
+        conn.close()
+
+
+@router.delete("/{id_movimiento}")
+def eliminar_movimiento(id_movimiento: int):
+    conn = obtener_conexion()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id_movimiento, descripcion, monto, tipo FROM movimientos WHERE id_movimiento = ?",
+            (id_movimiento,),
+        )
+        movimiento = cursor.fetchone()
+        if not movimiento:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Movimiento no encontrado",
+            )
+
+        cursor.execute(
+            "DELETE FROM movimientos WHERE id_movimiento = ?",
+            (id_movimiento,),
+        )
+        cursor.execute(
+            "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
+            (
+                "ELIMINAR_MOVIMIENTO",
+                f"Eliminado {movimiento['tipo']} #{id_movimiento} por {movimiento['monto']}",
+            ),
+        )
+        conn.commit()
+        return {"mensaje": "Movimiento eliminado correctamente", "id_movimiento": id_movimiento}
+    finally:
+        conn.close()

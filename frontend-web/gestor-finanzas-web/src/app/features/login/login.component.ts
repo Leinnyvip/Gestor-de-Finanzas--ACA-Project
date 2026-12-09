@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../../core/services/auth.service';
 
 @Component({
@@ -26,10 +27,10 @@ export class LoginComponent {
     private readonly router: Router
   ) {}
 
-  ingresar(usarDemo = false): void {
+  ingresar(): void {
     this.errorMensaje.set(null);
 
-    if (!usarDemo && this.form.invalid) {
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
     }
@@ -37,14 +38,16 @@ export class LoginComponent {
     const { correo, contrasena } = this.form.getRawValue();
     this.cargando.set(true);
 
-    this.authService.login(correo || 'estudiante@universidad.edu', contrasena, usarDemo).subscribe({
+    this.authService.login(correo, contrasena).subscribe({
       next: () => {
         this.cargando.set(false);
         this.router.navigate(['/dashboard']);
       },
-      error: () => {
+      error: (err: HttpErrorResponse) => {
         this.cargando.set(false);
-        this.errorMensaje.set('Credenciales inválidas o servicio no disponible.');
+        this.errorMensaje.set(
+          err.error?.detail || 'Credenciales inválidas o servicio no disponible.'
+        );
       },
     });
   }
