@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, Inject, OnInit, computed, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -32,6 +32,7 @@ export class DashboardComponent implements OnInit {
   readonly cargando = signal(false);
   readonly guardando = signal(false);
   readonly errorMensaje = signal<string | null>(null);
+  readonly resaltarDescripcion = signal(false);
 
   readonly mesActual = signal<string>(this.obtenerMesHoy()); // YYYY-MM
   readonly diaSeleccionado = signal<string>(this.obtenerFechaHoy()); // YYYY-MM-DD
@@ -54,7 +55,7 @@ export class DashboardComponent implements OnInit {
   });
 
   readonly movimientosDelMes = computed(() =>
-    this.movimientos().filter((m) => m.fecha.startsWith(this.mesActual()))
+    this.movimientos().filter((m) => m.fecha.startsWith(this.mesActual())),
   );
 
   readonly resumenMensual = computed(() => {
@@ -79,7 +80,7 @@ export class DashboardComponent implements OnInit {
   });
 
   readonly movimientosDelDia = computed(() =>
-    this.movimientos().filter((m) => m.fecha === this.diaSeleccionado())
+    this.movimientos().filter((m) => m.fecha === this.diaSeleccionado()),
   );
 
   readonly resumenDelDia = computed(() => {
@@ -120,7 +121,12 @@ export class DashboardComponent implements OnInit {
     const celdas: CeldaCalendario[] = [];
 
     for (let i = 0; i < primerDiaSemana; i++) {
-      celdas.push({ fecha: null, diaNumero: null, cantidadMovimientos: 0, balanceDia: 0 });
+      celdas.push({
+        fecha: null,
+        diaNumero: null,
+        cantidadMovimientos: 0,
+        balanceDia: 0,
+      });
     }
 
     for (let dia = 1; dia <= totalDiasMes; dia++) {
@@ -143,28 +149,38 @@ export class DashboardComponent implements OnInit {
   });
 
   limpiarMontoAlEnfocar(): void {
-  const control = this.formulario.controls.monto;
-  if (control.value === 0 || control.value === null) {
-    control.setValue(null as unknown as number, { emitEvent: false });
+    const control = this.formulario.controls.monto;
+    if (control.value === 0 || control.value === null) {
+      control.setValue(null as unknown as number, { emitEvent: false });
+    }
   }
-}
 
-restaurarMontoSiVacio(): void {
-  const control = this.formulario.controls.monto;
-  if (control.value === null || control.value === ('' as unknown as number) || Number.isNaN(Number(control.value))) {
-    control.setValue(0);
+  restaurarMontoSiVacio(): void {
+    const control = this.formulario.controls.monto;
+    if (
+      control.value === null ||
+      control.value === ('' as unknown as number) ||
+      Number.isNaN(Number(control.value))
+    ) {
+      control.setValue(0);
+    }
   }
-}
 
   constructor(
     private readonly fb: FormBuilder,
     public readonly authService: AuthService,
     private readonly pdfService: PdfReportService,
-    private readonly finanzasService: FinanzasService
+    @Inject(FinanzasService) private readonly finanzasService: FinanzasService,
   ) {
     this.formulario.controls.tipo.valueChanges.subscribe((nuevoTipo) => {
       this.tipoActual.set(nuevoTipo);
       this.sincronizarCategoriaPorDefecto(nuevoTipo);
+    });
+
+    this.formulario.controls.descripcion.valueChanges.subscribe((valor) => {
+      if ((valor ?? '').trim().length >= 3) {
+        this.resaltarDescripcion.set(false);
+      }
     });
   }
 
@@ -182,7 +198,9 @@ restaurarMontoSiVacio(): void {
         this.sincronizarCategoriaPorDefecto(this.tipoActual());
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMensaje.set(err.error?.detail || 'No se pudieron cargar las categorías.');
+        this.errorMensaje.set(
+          err.error?.detail || 'No se pudieron cargar las categorías.',
+        );
       },
     });
 
@@ -198,7 +216,9 @@ restaurarMontoSiVacio(): void {
       },
       error: (err: HttpErrorResponse) => {
         this.cargando.set(false);
-        this.errorMensaje.set(err.error?.detail || 'No se pudieron cargar los movimientos.');
+        this.errorMensaje.set(
+          err.error?.detail || 'No se pudieron cargar los movimientos.',
+        );
       },
     });
   }
@@ -225,9 +245,13 @@ restaurarMontoSiVacio(): void {
 
   registrarMovimiento(): void {
     this.errorMensaje.set(null);
+    this.resaltarDescripcion.set(false);
 
     if (this.formulario.invalid) {
       this.formulario.markAllAsTouched();
+      if (this.formulario.controls.descripcion.invalid) {
+        this.resaltarDescripcion.set(true);
+      }
       return;
     }
 
@@ -251,7 +275,9 @@ restaurarMontoSiVacio(): void {
       },
       error: (err: HttpErrorResponse) => {
         this.guardando.set(false);
-        this.errorMensaje.set(err.error?.detail || 'No se pudo registrar el movimiento.');
+        this.errorMensaje.set(
+          err.error?.detail || 'No se pudo registrar el movimiento.',
+        );
       },
     });
   }
@@ -260,16 +286,23 @@ restaurarMontoSiVacio(): void {
     this.errorMensaje.set(null);
     this.finanzasService.eliminarMovimiento(id).subscribe({
       next: () => {
-        this.movimientos.update((actuales) => actuales.filter((m) => m.id !== id));
+        this.movimientos.update((actuales) =>
+          actuales.filter((m) => m.id !== id),
+        );
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMensaje.set(err.error?.detail || 'No se pudo eliminar el movimiento.');
+        this.errorMensaje.set(
+          err.error?.detail || 'No se pudo eliminar el movimiento.',
+        );
       },
     });
   }
 
   descargarBalanceMensualPdf(): void {
-    this.pdfService.generarBalanceMensual(this.resumenMensual(), this.movimientosDelMes());
+    this.pdfService.generarBalanceMensual(
+      this.resumenMensual(),
+      this.movimientosDelMes(),
+    );
   }
 
   private sincronizarCategoriaPorDefecto(tipo: TipoMovimiento): void {
@@ -278,7 +311,9 @@ restaurarMontoSiVacio(): void {
     const existeEnLista = lista.some((c) => c.id_categoria === actualId);
 
     if (!existeEnLista) {
-      this.formulario.controls.id_categoria.setValue(lista[0]?.id_categoria ?? 0);
+      this.formulario.controls.id_categoria.setValue(
+        lista[0]?.id_categoria ?? 0,
+      );
     }
   }
 
@@ -296,7 +331,7 @@ restaurarMontoSiVacio(): void {
   private obtenerFechaHoy(): string {
     const hoy = new Date();
     return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(
-      hoy.getDate()
+      hoy.getDate(),
     ).padStart(2, '0')}`;
   }
 

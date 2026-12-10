@@ -194,6 +194,11 @@
             formControlName="descripcion"
             placeholder="Ej. Pago de servicios o mercado"
           />
+          @if (resaltarDescripcion()) {
+            <small class="field-error"
+              >Ingresa una descripción (mínimo 3 caracteres).</small
+            >
+          }
         </label>
 
         <button type="submit" class="btn-primary">Guardar movimiento</button>
