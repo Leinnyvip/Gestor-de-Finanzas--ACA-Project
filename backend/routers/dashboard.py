@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Annotated, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from database import obtener_conexion
@@ -8,11 +8,13 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
 @router.get("/resumen")
 def obtener_resumen(
-    mes: Optional[str] = Query(
-        default=None,
+    mes: Annotated[
+    Optional[str],
+    Query(
         pattern=r"^\d{4}-\d{2}$",
         description="Filtro opcional por mes en formato YYYY-MM",
-    )
+    ),
+] = None
 ):
     conn = obtener_conexion()
     try:

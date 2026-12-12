@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Annotated, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
@@ -17,8 +17,8 @@ class MovimientoCreate(BaseModel):
 
 @router.get("")
 def listar_movimientos(
-    tipo: Optional[str] = Query(default=None),
-    fecha: Optional[str] = Query(default=None),
+    tipo: Annotated[Optional[str], Query()] = None,
+    fecha: Annotated[Optional[str], Query()] = None,
 ):
     conn = obtener_conexion()
     try:

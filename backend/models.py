@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import Optional
 
 class LoginRequest(BaseModel):
@@ -16,3 +16,17 @@ class MovimientoCreate(BaseModel):
     monto: float = Field(..., gt=0)
     tipo: str = Field(..., pattern="^(INGRESO|GASTO|AHORRO)$")
     fecha_movimiento: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")  
+
+class RegistroRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    nombre_usuario: str = Field(..., min_length=2, max_length=60)
+    correo: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class RegistroResponse(BaseModel):
+    mensaje: str
+    id_usuario: int
+    usuario: str
+    correo: str
