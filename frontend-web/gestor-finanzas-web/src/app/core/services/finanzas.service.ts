@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { AuthService } from './auth.service';
 
 export type TipoMovimiento = 'INGRESO' | 'GASTO' | 'AHORRO';
 
@@ -31,6 +32,7 @@ export interface Movimiento {
 }
 
 export interface MovimientoCreate {
+  id_usuario?: number;
   id_categoria: number;
   descripcion: string;
   monto: number;
@@ -63,7 +65,10 @@ export interface DashboardResumen {
 export class FinanzasService {
   private readonly baseUrl = environment.apiUrl;
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly authService: AuthService,
+  ) {}
 
   obtenerCategorias(tipo?: TipoMovimiento): Observable<Categoria[]> {
     let params = new HttpParams();
@@ -78,7 +83,7 @@ export class FinanzasService {
   }
 
   obtenerMovimientos(filtros?: { tipo?: TipoMovimiento; fecha?: string }): Observable<Movimiento[]> {
-    let params = new HttpParams();
+    let params = new HttpParams().set('id_usuario', this.authService.idUsuario());
     if (filtros?.tipo) {
       params = params.set('tipo', filtros.tipo);
     }
@@ -89,17 +94,23 @@ export class FinanzasService {
   }
 
   crearMovimiento(payload: MovimientoCreate): Observable<Movimiento> {
-    return this.http.post<Movimiento>(`${this.baseUrl}/api/movimientos`, payload);
+    const body: MovimientoCreate = {
+      ...payload,
+      id_usuario: this.authService.idUsuario(),
+    };
+    return this.http.post<Movimiento>(`${this.baseUrl}/api/movimientos`, body);
   }
 
   eliminarMovimiento(idMovimiento: number): Observable<{ mensaje: string; id_movimiento: number }> {
+    const params = new HttpParams().set('id_usuario', this.authService.idUsuario());
     return this.http.delete<{ mensaje: string; id_movimiento: number }>(
-      `${this.baseUrl}/api/movimientos/${idMovimiento}`
+      `${this.baseUrl}/api/movimientos/${idMovimiento}`,
+      { params }
     );
   }
 
   obtenerResumenDashboard(mes?: string): Observable<DashboardResumen> {
-    let params = new HttpParams();
+    let params = new HttpParams().set('id_usuario', this.authService.idUsuario());
     if (mes) {
       params = params.set('mes', mes);
     }

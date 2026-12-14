@@ -5,6 +5,7 @@ from models import LoginRequest
 
 router = APIRouter(tags=["Autenticación"])
 
+
 @router.post(
     "/api/login",
     responses={401: {"description": "Correo o contraseña incorrectos"}}
@@ -23,7 +24,6 @@ def iniciar_sesion(datos: LoginRequest):
             (correo,)
         ).fetchone()
 
-        
         hash_guardado = usuario["password_hash"] if usuario else ""
         pass_valida = hmac.compare_digest(
             cifrar_password(datos.password),
@@ -46,6 +46,7 @@ def iniciar_sesion(datos: LoginRequest):
 
         return {
             "mensaje": "Acceso concedido",
+            "id_usuario": usuario["id_config"],
             "usuario": usuario["nombre_usuario"],
             "correo": usuario["correo"]
         }
