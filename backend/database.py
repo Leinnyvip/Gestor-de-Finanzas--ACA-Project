@@ -38,15 +38,18 @@ def crear_base_datos():
 
     
     CREATE TABLE IF NOT EXISTS movimientos (
-        id_movimiento INTEGER PRIMARY KEY AUTOINCREMENT,
-        id_categoria INTEGER NOT NULL,
-        descripcion TEXT NOT NULL,
-        monto REAL NOT NULL CHECK (monto > 0),
-        tipo TEXT NOT NULL CHECK (tipo IN ('INGRESO', 'GASTO', 'AHORRO')),
-        fecha_movimiento TEXT NOT NULL,
-        fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (id_categoria) REFERENCES categorias(id_categoria) ON DELETE RESTRICT
-    );
+            id_movimiento INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_usuario INTEGER NOT NULL,
+            id_categoria INTEGER NOT NULL,
+            descripcion TEXT NOT NULL,
+            monto REAL NOT NULL CHECK (monto > 0),
+            tipo TEXT NOT NULL CHECK (tipo IN ('INGRESO', 'GASTO', 'AHORRO')),
+            fecha_movimiento TEXT NOT NULL,
+            fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (id_usuario) REFERENCES configuracion_usuario(id_config) ON DELETE CASCADE,
+            FOREIGN KEY (id_categoria) REFERENCES categorias(id_categoria) ON DELETE RESTRICT
+        );
+    
 
     
     CREATE TABLE IF NOT EXISTS auditoria_logs (

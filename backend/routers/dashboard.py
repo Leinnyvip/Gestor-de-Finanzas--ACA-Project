@@ -8,22 +8,23 @@ router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
 @router.get("/resumen")
 def obtener_resumen(
+    id_usuario: Annotated[int, Query(gt=0)],
     mes: Annotated[
-    Optional[str],
-    Query(
-        pattern=r"^\d{4}-\d{2}$",
-        description="Filtro opcional por mes en formato YYYY-MM",
-    ),
-] = None
+        Optional[str],
+        Query(
+            pattern=r"^\d{4}-\d{2}$",
+            description="Filtro opcional por mes en formato YYYY-MM",
+        ),
+    ] = None,
 ):
     conn = obtener_conexion()
     try:
         cursor = conn.cursor()
 
-        where_sql = ""
-        params: list[str] = []
+        where_sql = "WHERE id_usuario = ?"
+        params: list[object] = [id_usuario]
         if mes:
-            where_sql = "WHERE strftime('%Y-%m', fecha_movimiento) = ?"
+            where_sql += " AND strftime('%Y-%m', fecha_movimiento) = ?"
             params.append(mes)
 
         cursor.execute(
@@ -41,10 +42,10 @@ def obtener_resumen(
         totales = dict(cursor.fetchone())
         totales["balance"] = totales["total_ingresos"] - totales["total_gastos"]
 
-        where_cat_sql = ""
-        cat_params: list[str] = []
+        where_cat_sql = "AND m.id_usuario = ?"
+        cat_params: list[object] = [id_usuario]
         if mes:
-            where_cat_sql = "AND strftime('%Y-%m', m.fecha_movimiento) = ?"
+            where_cat_sql += " AND strftime('%Y-%m', m.fecha_movimiento) = ?"
             cat_params.append(mes)
 
         cursor.execute(
@@ -68,6 +69,7 @@ def obtener_resumen(
         por_categoria = [dict(row) for row in cursor.fetchall()]
 
         return {
+            "id_usuario": id_usuario,
             "mes": mes,
             "totales": totales,
             "por_categoria": por_categoria,

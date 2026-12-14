@@ -8,6 +8,7 @@ router = APIRouter(prefix="/api/movimientos", tags=["Movimientos"])
 
 
 class MovimientoCreate(BaseModel):
+    id_usuario: int = Field(..., gt=0)
     id_categoria: int
     descripcion: str = Field(..., min_length=2, max_length=120)
     monto: float = Field(..., gt=0)
@@ -17,14 +18,15 @@ class MovimientoCreate(BaseModel):
 
 @router.get("")
 def listar_movimientos(
+    id_usuario: Annotated[int, Query(gt=0)],
     tipo: Annotated[Optional[str], Query()] = None,
     fecha: Annotated[Optional[str], Query()] = None,
 ):
     conn = obtener_conexion()
     try:
         cursor = conn.cursor()
-        condiciones = []
-        parametros = []
+        condiciones = ["m.id_usuario = ?"]
+        parametros: list[object] = [id_usuario]
 
         if tipo:
             tipo_upper = tipo.upper()
@@ -40,12 +42,13 @@ def listar_movimientos(
             condiciones.append("m.fecha_movimiento = ?")
             parametros.append(fecha)
 
-        where_sql = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
+        where_sql = f"WHERE {' AND '.join(condiciones)}"
 
         cursor.execute(
             f"""
             SELECT
                 m.id_movimiento,
+                m.id_usuario,
                 m.id_categoria,
                 c.nombre AS categoria_nombre,
                 c.color_hex AS categoria_color,
@@ -66,11 +69,28 @@ def listar_movimientos(
         conn.close()
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "La categoría no corresponde al tipo de movimiento"},
+        404: {"description": "Usuario o categoría no encontrados"},
+    },
+)
 def crear_movimiento(movimiento: MovimientoCreate):
     conn = obtener_conexion()
     try:
         cursor = conn.cursor()
+
+        cursor.execute(
+            "SELECT id_config FROM configuracion_usuario WHERE id_config = ?",
+            (movimiento.id_usuario,),
+        )
+        if not cursor.fetchone():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="El usuario indicado no existe",
+            )
 
         cursor.execute(
             "SELECT id_categoria, nombre, tipo FROM categorias WHERE id_categoria = ?",
@@ -92,10 +112,11 @@ def crear_movimiento(movimiento: MovimientoCreate):
         descripcion_limpia = movimiento.descripcion.strip()
         cursor.execute(
             """
-            INSERT INTO movimientos (id_categoria, descripcion, monto, tipo, fecha_movimiento)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO movimientos (id_usuario, id_categoria, descripcion, monto, tipo, fecha_movimiento)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
             (
+                movimiento.id_usuario,
                 movimiento.id_categoria,
                 descripcion_limpia,
                 movimiento.monto,
@@ -109,7 +130,7 @@ def crear_movimiento(movimiento: MovimientoCreate):
             "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
             (
                 "CREAR_MOVIMIENTO",
-                f"{movimiento.tipo} de {movimiento.monto} en '{categoria['nombre']}' ({movimiento.fecha_movimiento})",
+                f"Usuario #{movimiento.id_usuario}: {movimiento.tipo} de {movimiento.monto} en '{categoria['nombre']}' ({movimiento.fecha_movimiento})",
             ),
         )
         conn.commit()
@@ -118,6 +139,7 @@ def crear_movimiento(movimiento: MovimientoCreate):
             """
             SELECT
                 m.id_movimiento,
+                m.id_usuario,
                 m.id_categoria,
                 c.nombre AS categoria_nombre,
                 c.color_hex AS categoria_color,
@@ -137,14 +159,24 @@ def crear_movimiento(movimiento: MovimientoCreate):
         conn.close()
 
 
-@router.delete("/{id_movimiento}")
-def eliminar_movimiento(id_movimiento: int):
+@router.delete(
+    "/{id_movimiento}",
+    responses={404: {"description": "Movimiento no encontrado para este usuario"}},
+)
+def eliminar_movimiento(
+    id_movimiento: int,
+    id_usuario: Annotated[int, Query(gt=0)],
+):
     conn = obtener_conexion()
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id_movimiento, descripcion, monto, tipo FROM movimientos WHERE id_movimiento = ?",
-            (id_movimiento,),
+            """
+            SELECT id_movimiento, descripcion, monto, tipo
+            FROM movimientos
+            WHERE id_movimiento = ? AND id_usuario = ?
+            """,
+            (id_movimiento, id_usuario),
         )
         movimiento = cursor.fetchone()
         if not movimiento:
@@ -154,14 +186,14 @@ def eliminar_movimiento(id_movimiento: int):
             )
 
         cursor.execute(
-            "DELETE FROM movimientos WHERE id_movimiento = ?",
-            (id_movimiento,),
+            "DELETE FROM movimientos WHERE id_movimiento = ? AND id_usuario = ?",
+            (id_movimiento, id_usuario),
         )
         cursor.execute(
             "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
             (
                 "ELIMINAR_MOVIMIENTO",
-                f"Eliminado {movimiento['tipo']} #{id_movimiento} por {movimiento['monto']}",
+                f"Usuario #{id_usuario} eliminó {movimiento['tipo']} #{id_movimiento} por {movimiento['monto']}",
             ),
         )
         conn.commit()
