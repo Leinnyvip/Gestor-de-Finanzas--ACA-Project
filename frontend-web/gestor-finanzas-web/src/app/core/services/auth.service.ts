@@ -6,17 +6,20 @@ import { environment } from '../../../environments/environment';
 
 export interface LoginResponse {
   mensaje: string;
+  id_usuario: number; // <-- Nuevo campo que devolverá FastAPI
   usuario: string;
   correo: string;
 }
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
+  private readonly idKey = 'finanzas_id_usuario';
   private readonly userKey = 'finanzas_usuario';
   private readonly correoKey = 'finanzas_correo';
   private readonly apiUrl = `${environment.apiUrl}/api`;
 
   readonly estaAutenticado = signal<boolean>(this.tieneSesion());
+  readonly idUsuario = signal<number>(Number(this.leerStorage(this.idKey) ?? 0));
   readonly nombreUsuario = signal<string>(this.leerStorage(this.userKey) ?? 'Usuario');
   readonly correoUsuario = signal<string>(this.leerStorage(this.correoKey) ?? '');
 
@@ -34,17 +37,21 @@ export class AuthService {
   }
 
   logout(): void {
+    this.eliminarStorage(this.idKey);
     this.eliminarStorage(this.userKey);
     this.eliminarStorage(this.correoKey);
     this.estaAutenticado.set(false);
+    this.idUsuario.set(0);
     this.nombreUsuario.set('Usuario');
     this.correoUsuario.set('');
     this.router.navigate(['/login']);
   }
 
   private guardarSesion(respuesta: LoginResponse): void {
+    this.escribirStorage(this.idKey, String(respuesta.id_usuario));
     this.escribirStorage(this.userKey, respuesta.usuario);
     this.escribirStorage(this.correoKey, respuesta.correo);
+    this.idUsuario.set(respuesta.id_usuario);
     this.nombreUsuario.set(respuesta.usuario);
     this.correoUsuario.set(respuesta.correo);
     this.estaAutenticado.set(true);

@@ -1,6 +1,7 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from typing import Annotated, Optional
 
 from database import obtener_conexion
 
@@ -14,7 +15,7 @@ class CategoriaCreate(BaseModel):
 
 
 @router.get("")
-def listar_categorias(tipo: Optional[str] = Query(default=None)):
+def listar_categorias(tipo: Annotated[Optional[str], Query()] = None):
     conn = obtener_conexion()
     try:
         cursor = conn.cursor()
