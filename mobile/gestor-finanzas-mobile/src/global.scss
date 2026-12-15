@@ -1,0 +1,56 @@
+
+@import "@ionic/angular/css/core.css";
+@import "@ionic/angular/css/normalize.css";
+
+@import "@ionic/angular/css/typography.css";
+@import "@ionic/angular/css/display.css";
+
+@import "@ionic/angular/css/padding.css";
+@import "@ionic/angular/css/float-elements.css";
+@import "@ionic/angular/css/text-alignment.css";
+@import "@ionic/angular/css/text-transformation.css";
+@import "@ionic/angular/css/flex-utils.css";
+
+:root {
+  color-scheme: light !important;
+}
+
+html,
+body {
+  position: static !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background-color: #f3f4f6 !important;
+  color: #111827 !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
+app-root {
+  display: block !important;
+  position: static !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  padding-top: max(36px, env(safe-area-inset-top)) !important;
+  padding-bottom: max(56px, env(safe-area-inset-bottom)) !important;
+  overflow: visible !important;
+}
+
+
+app-dashboard,
+app-dashboard > *,
+app-login,
+app-login > *,
+app-registro,
+app-registro > * {
+  position: static !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: visible !important;
+  touch-action: pan-y !important;
+}
