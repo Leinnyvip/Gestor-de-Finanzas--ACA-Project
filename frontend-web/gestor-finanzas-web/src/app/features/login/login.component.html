@@ -23,8 +23,12 @@
       {{ cargando() ? 'Ingresando...' : 'Iniciar sesión' }}
     </button>
 
-    <button type="button" class="btn-secondary" (click)="ingresar()" [disabled]="cargando()">
-      Entrar en modo prueba local
-    </button>
+    <div class="auth-extra-links">
+  <a routerLink="/forgot-password">¿Olvidaste tu contraseña?</a>
+  <span>·</span>
+  <a routerLink="/registro">Crear cuenta</a>
+</div>
   </form>
+
+  
 </section>
