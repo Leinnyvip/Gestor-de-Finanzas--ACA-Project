@@ -96,32 +96,34 @@ def forgot_password(data: ForgotPasswordRequest, background_tasks: BackgroundTas
 
     conn = obtener_conexion()
     try:
-        usuario = conn.execute(
-            "SELECT correo, password_hash FROM configuracion_usuario WHERE LOWER(correo) = ?",
-            (correo,),
-        ).fetchone()
-
-        if usuario:
-            ahora = datetime.now(timezone.utc)
-            payload = {
-                "sub": usuario["correo"],
-                "type": "reset",
-                "pwd": huella_password(usuario["password_hash"]),
-                "iat": ahora,
-                "exp": ahora + timedelta(minutes=RESET_MINUTOS),
-            }
-            token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-            enlace = f"{FRONTEND_URL}/reset-password?token={token}"
-
-            background_tasks.add_task(
-                enviar_correo_recuperacion, usuario["correo"], enlace
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT correo, password_hash FROM configuracion_usuario WHERE LOWER(correo) = %s",
+                (correo,),
             )
+            usuario = cursor.fetchone()
 
-            conn.execute(
-                "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
-                ("RECUPERACION_SOLICITADA", f"Solicitud para {usuario['correo']}"),
-            )
-            conn.commit()
+            if usuario:
+                ahora = datetime.now(timezone.utc)
+                payload = {
+                    "sub": usuario["correo"],
+                    "type": "reset",
+                    "pwd": huella_password(usuario["password_hash"]),
+                    "iat": ahora,
+                    "exp": ahora + timedelta(minutes=RESET_MINUTOS),
+                }
+                token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+                enlace = f"{FRONTEND_URL}/reset-password?token={token}"
+
+                background_tasks.add_task(
+                    enviar_correo_recuperacion, usuario["correo"], enlace
+                )
+
+                cursor.execute(
+                    "INSERT INTO auditoria_logs (accion, detalle) VALUES (%s, %s)",
+                    ("RECUPERACION_SOLICITADA", f"Solicitud para {usuario['correo']}"),
+                )
+                conn.commit()
     finally:
         conn.close()
 
