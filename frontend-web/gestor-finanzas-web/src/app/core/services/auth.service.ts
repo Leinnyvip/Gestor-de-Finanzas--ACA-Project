@@ -6,9 +6,31 @@ import { environment } from '../../../environments/environment';
 
 export interface LoginResponse {
   mensaje: string;
-  id_usuario: number; // <-- Nuevo campo que devolverá FastAPI
+  id_usuario: number;
   usuario: string;
   correo: string;
+}
+
+export interface RegistroPayload {
+  nombre_usuario: string;
+  correo: string;
+  password: string;
+}
+
+export interface RegistroResponse {
+  mensaje: string;
+  id_usuario: number;
+  usuario: string;
+  correo: string;
+}
+
+export interface MensajeResponse {
+  message: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  new_password: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -34,6 +56,29 @@ export class AuthService {
     return this.http.post<LoginResponse>(`${this.apiUrl}/login`, payload).pipe(
       tap((res) => this.guardarSesion(res))
     );
+  }
+
+  registrar(datos: RegistroPayload): Observable<RegistroResponse> {
+    const payload: RegistroPayload = {
+      nombre_usuario: datos.nombre_usuario.trim(),
+      correo: datos.correo.trim().toLowerCase(),
+      password: datos.password,
+    };
+
+    return this.http.post<RegistroResponse>(`${this.apiUrl}/registro`, payload);
+  }
+
+  solicitarRecuperacion(email: string): Observable<MensajeResponse> {
+    return this.http.post<MensajeResponse>(`${this.apiUrl}/forgot-password`, {
+      email: email.trim().toLowerCase(),
+    });
+  }
+
+  restablecerPassword(datos: ResetPasswordPayload): Observable<MensajeResponse> {
+    return this.http.post<MensajeResponse>(`${this.apiUrl}/reset-password`, {
+      token: datos.token.trim(),
+      new_password: datos.new_password,
+    });
   }
 
   logout(): void {

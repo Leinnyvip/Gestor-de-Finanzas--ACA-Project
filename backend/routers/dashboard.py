@@ -19,61 +19,69 @@ def obtener_resumen(
 ):
     conn = obtener_conexion()
     try:
-        cursor = conn.cursor()
+        with conn.cursor() as cursor:
+            where_sql = "WHERE id_usuario = %s"
+            params: list[object] = [id_usuario]
+            if mes:
+                # Compatible tanto con fechas ISO YYYY-MM-DD como con cadenas YYYY-MM
+                where_sql += " AND LEFT(fecha_movimiento::text, 7) = %s"
+                params.append(mes)
 
-        where_sql = "WHERE id_usuario = ?"
-        params: list[object] = [id_usuario]
-        if mes:
-            where_sql += " AND strftime('%Y-%m', fecha_movimiento) = ?"
-            params.append(mes)
+            cursor.execute(
+                f"""
+                SELECT
+                    COALESCE(SUM(CASE WHEN tipo = 'INGRESO' THEN monto ELSE 0 END), 0) AS total_ingresos,
+                    COALESCE(SUM(CASE WHEN tipo = 'GASTO' THEN monto ELSE 0 END), 0) AS total_gastos,
+                    COALESCE(SUM(CASE WHEN tipo = 'AHORRO' THEN monto ELSE 0 END), 0) AS total_ahorros,
+                    COUNT(*) AS cantidad_movimientos
+                FROM movimientos
+                {where_sql}
+                """,
+                params,
+            )
+            fila_totales = cursor.fetchone()
+            totales = dict(fila_totales) if fila_totales else {
+                "total_ingresos": 0,
+                "total_gastos": 0,
+                "total_ahorros": 0,
+                "cantidad_movimientos": 0,
+            }
+            totales["balance"] = totales["total_ingresos"] - totales["total_gastos"]
 
-        cursor.execute(
-            f"""
-            SELECT
-                COALESCE(SUM(CASE WHEN tipo = 'INGRESO' THEN monto ELSE 0 END), 0) AS total_ingresos,
-                COALESCE(SUM(CASE WHEN tipo = 'GASTO' THEN monto ELSE 0 END), 0) AS total_gastos,
-                COALESCE(SUM(CASE WHEN tipo = 'AHORRO' THEN monto ELSE 0 END), 0) AS total_ahorros,
-                COUNT(*) AS cantidad_movimientos
-            FROM movimientos
-            {where_sql}
-            """,
-            params,
-        )
-        totales = dict(cursor.fetchone())
-        totales["balance"] = totales["total_ingresos"] - totales["total_gastos"]
+            where_cat_sql = "AND m.id_usuario = %s"
+            cat_params: list[object] = [id_usuario]
+            if mes:
+                where_cat_sql += " AND LEFT(m.fecha_movimiento::text, 7) = %s"
+                cat_params.append(mes)
 
-        where_cat_sql = "AND m.id_usuario = ?"
-        cat_params: list[object] = [id_usuario]
-        if mes:
-            where_cat_sql += " AND strftime('%Y-%m', m.fecha_movimiento) = ?"
-            cat_params.append(mes)
+            cursor.execute(
+                f"""
+                SELECT
+                    c.id_categoria,
+                    c.nombre,
+                    c.tipo,
+                    c.color_hex,
+                    COALESCE(SUM(m.monto), 0) AS total_monto,
+                    COUNT(m.id_movimiento) AS cantidad_movimientos
+                FROM categorias c
+                LEFT JOIN movimientos m
+                    ON c.id_categoria = m.id_categoria
+                    {where_cat_sql}
+                GROUP BY c.id_categoria, c.nombre, c.tipo, c.color_hex
+                ORDER BY c.tipo ASC, total_monto DESC, c.nombre ASC
+                """,
+                cat_params,
+            )
+            por_categoria = [dict(row) for row in cursor.fetchall()]
 
-        cursor.execute(
-            f"""
-            SELECT
-                c.id_categoria,
-                c.nombre,
-                c.tipo,
-                c.color_hex,
-                COALESCE(SUM(m.monto), 0) AS total_monto,
-                COUNT(m.id_movimiento) AS cantidad_movimientos
-            FROM categorias c
-            LEFT JOIN movimientos m
-                ON c.id_categoria = m.id_categoria
-                {where_cat_sql}
-            GROUP BY c.id_categoria, c.nombre, c.tipo, c.color_hex
-            ORDER BY c.tipo ASC, total_monto DESC, c.nombre ASC
-            """,
-            cat_params,
-        )
-        por_categoria = [dict(row) for row in cursor.fetchall()]
-
-        return {
-            "id_usuario": id_usuario,
-            "mes": mes,
-            "totales": totales,
-            "por_categoria": por_categoria,
-        }
+            return {
+                "id_usuario": id_usuario,
+                "mes": mes,
+                "totales": totales,
+                "por_categoria": por_categoria,
+            }
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
