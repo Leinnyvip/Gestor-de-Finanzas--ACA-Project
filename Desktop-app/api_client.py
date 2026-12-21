@@ -1,6 +1,7 @@
+import os
 import requests
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = os.getenv("API_BASE_URL", "https://gestor-de-finanzas-aca-project.onrender.com")
 
 
 class ApiClient:
@@ -14,25 +15,25 @@ class ApiClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    def login(self, email: str, password: str) -> tuple[bool, str]:
+    def login(self, email: str, password: str) -> tuple[bool, dict | str]:
         """Intenta iniciar sesión y guarda el token si el backend devuelve uno."""
         try:
             resp = requests.post(
                 f"{self.base_url}/api/login",
-                json={"email": email, "password": password},
-                timeout=10,
+                json={"correo": email, "password": password},
+                timeout=25,
             )
             if resp.status_code == 200:
                 data = resp.json()
                 self.token = data.get("access_token") or data.get("token")
-                return True, "Inicio de sesión exitoso"
+                return True, data
             return False, f"Error ({resp.status_code}): {resp.text}"
         except requests.RequestException as exc:
             return False, f"No se pudo conectar con el backend: {exc}"
 
     def obtener_categorias(self, tipo: str | None = None) -> tuple[bool, list | str]:
         """Obtiene categorías desde GET /api/categorias."""
-        params = {"tipo": tipo} if tipo else {}
+        params = {"tipo": tipo.upper()} if tipo else {}
         try:
             resp = requests.get(
                 f"{self.base_url}/api/categorias",

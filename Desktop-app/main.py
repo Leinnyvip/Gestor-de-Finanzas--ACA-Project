@@ -1,6 +1,11 @@
 import calendar
 from datetime import date
+from tkinter import filedialog
 import customtkinter as ctk
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from api_client import ApiClient
 
 ctk.set_appearance_mode("light")
@@ -8,7 +13,8 @@ ctk.set_appearance_mode("light")
 
 def fmt_moneda(valor: float) -> str:
     signo = "-" if valor < 0 else ""
-    return f"{signo}${abs(valor):,.0f}"
+    entero = f"{abs(valor):,.0f}".replace(",", ".")
+    return f"{signo}${entero}"
 
 
 class AppFinanzas(ctk.CTk):
@@ -18,9 +24,10 @@ class AppFinanzas(ctk.CTk):
         self.geometry("1280x860")
         self.configure(fg_color="#F4F6F9")
 
-        self.api = ApiClient("http://127.0.0.1:8000")
-        self.id_usuario = 1
-        self.usuario_nombre = "leinny villegas"
+        # Usa BASE_URL de api_client.py (Render por defecto o API_BASE_URL)
+        self.api = ApiClient()
+        self.id_usuario: int | None = None
+        self.usuario_nombre: str = ""
 
         hoy = date.today()
         self.anio = hoy.year
@@ -31,16 +38,144 @@ class AppFinanzas(ctk.CTk):
         self.movimientos_mes: list[dict] = []
         self.categorias_por_nombre: dict[str, int] = {}
 
+        self.frame_login = ctk.CTkFrame(self, fg_color="#F4F6F9")
+        self.frame_dashboard = ctk.CTkScrollableFrame(self, fg_color="#F4F6F9")
+
+        self._construir_login()
         self._construir_layout()
+        self.mostrar_login()
+
+    def mostrar_login(self):
+        self.frame_dashboard.pack_forget()
+        self.entry_login_pass.delete(0, "end")
+        self.lbl_login_estado.configure(text="", text_color="#DC2626")
+        self.frame_login.pack(fill="both", expand=True)
+
+    def mostrar_dashboard(self):
+        self.frame_login.pack_forget()
+        self.frame_dashboard.pack(fill="both", expand=True, padx=24, pady=18)
+        self.lbl_sesion.configure(text=f"Sesión activa: {self.usuario_nombre}")
         self.cargar_categorias(self.combo_tipo.get())
         self.cargar_datos_mes()
 
-    def _construir_layout(self):
-        self.scroll = ctk.CTkScrollableFrame(self, fg_color="#F4F6F9")
-        self.scroll.pack(fill="both", expand=True, padx=24, pady=18)
+    def _construir_login(self):
+        card = ctk.CTkFrame(
+            self.frame_login,
+            fg_color="#FFFFFF",
+            corner_radius=14,
+            border_width=1,
+            border_color="#E2E8F0",
+            width=420,
+        )
+        card.place(relx=0.5, rely=0.5, anchor="center")
 
+        ctk.CTkLabel(
+            card,
+            text="Gestor de Finanzas",
+            font=ctk.CTkFont(size=26, weight="bold"),
+            text_color="#0F172A",
+        ).pack(padx=32, pady=(28, 4))
+
+        ctk.CTkLabel(
+            card,
+            text="Inicia sesión para acceder a tu panel",
+            font=ctk.CTkFont(size=13),
+            text_color="#64748B",
+        ).pack(padx=32, pady=(0, 20))
+
+        ctk.CTkLabel(
+            card,
+            text="Correo electrónico",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#0F172A",
+        ).pack(anchor="w", padx=32)
+        self.entry_login_email = ctk.CTkEntry(
+            card,
+            placeholder_text="correo@ejemplo.com",
+            width=356,
+            fg_color="#FFFFFF",
+            border_color="#CBD5E1",
+        )
+        self.entry_login_email.pack(padx=32, pady=(4, 12))
+
+        ctk.CTkLabel(
+            card,
+            text="Contraseña",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#0F172A",
+        ).pack(anchor="w", padx=32)
+        self.entry_login_pass = ctk.CTkEntry(
+            card,
+            placeholder_text="••••••••",
+            show="*",
+            width=356,
+            fg_color="#FFFFFF",
+            border_color="#CBD5E1",
+        )
+        self.entry_login_pass.pack(padx=32, pady=(4, 16))
+        self.entry_login_pass.bind("<Return>", lambda _e: self.iniciar_sesion())
+
+        self.btn_login = ctk.CTkButton(
+            card,
+            text="Iniciar sesión",
+            width=356,
+            height=38,
+            fg_color="#2563EB",
+            hover_color="#1D4ED8",
+            text_color="#FFFFFF",
+            command=self.iniciar_sesion,
+        )
+        self.btn_login.pack(padx=32)
+
+        self.lbl_login_estado = ctk.CTkLabel(
+            card,
+            text="",
+            font=ctk.CTkFont(size=12),
+            wraplength=356,
+            justify="left",
+        )
+        self.lbl_login_estado.pack(padx=32, pady=(10, 24))
+
+    def iniciar_sesion(self):
+        email = self.entry_login_email.get().strip()
+        password = self.entry_login_pass.get()
+
+        if not email or not password:
+            self.lbl_login_estado.configure(
+                text="Ingresa tu correo y contraseña.",
+                text_color="#DC2626",
+            )
+            return
+
+        self.btn_login.configure(state="disabled", text="Conectando...")
+        self.lbl_login_estado.configure(
+            text="Verificando credenciales (puede tardar unos segundos si Render está dormido)...",
+            text_color="#64748B",
+        )
+        self.update_idletasks()
+
+        ok, msg = self.api.login(email=email, password=password)
+
+        self.btn_login.configure(state="normal", text="Iniciar sesión")
+        if not ok:
+            self.lbl_login_estado.configure(text=msg, text_color="#DC2626")
+            return
+
+        # Ajusta estas claves si tu POST /api/login devuelve otro nombre de campo
+        self.id_usuario = 1
+        self.usuario_nombre = email
+        self.mostrar_dashboard()
+
+    def cerrar_sesion(self):
+        self.api.token = None
+        self.id_usuario = None
+        self.usuario_nombre = ""
+        self.movimientos_mes = []
+        self.mostrar_login()
+
+    def _construir_layout(self):
         # --- Encabezado ---
-        header = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        header = ctk.CTkFrame(self.frame_dashboard, fg_color="transparent")
         header.pack(fill="x", pady=(0, 14))
 
         left_hdr = ctk.CTkFrame(header, fg_color="transparent")
@@ -56,7 +191,7 @@ class AppFinanzas(ctk.CTk):
 
         self.lbl_sesion = ctk.CTkLabel(
             left_hdr,
-            text=f"Sesión activa: {self.usuario_nombre}",
+            text="Sesión activa: -",
             font=ctk.CTkFont(size=12),
             text_color="#64748B",
         )
@@ -96,7 +231,7 @@ class AppFinanzas(ctk.CTk):
             hover_color="#1D4ED8",
             text_color="#FFFFFF",
             width=165,
-            command=self.aviso_pdf,
+            command=self.descargar_pdf_mensual,
         ).pack(side="left", padx=4)
 
         ctk.CTkButton(
@@ -106,11 +241,11 @@ class AppFinanzas(ctk.CTk):
             hover_color="#B91C1C",
             text_color="#FFFFFF",
             width=115,
-            command=self.destroy,
+            command=self.cerrar_sesion,
         ).pack(side="left", padx=4)
 
         # --- 4 Tarjetas KPI ---
-        kpi_row = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        kpi_row = ctk.CTkFrame(self.frame_dashboard, fg_color="transparent")
         kpi_row.pack(fill="x", pady=(0, 16))
         for col in range(4):
             kpi_row.grid_columnconfigure(col, weight=1, uniform="kpi")
@@ -121,12 +256,11 @@ class AppFinanzas(ctk.CTk):
         self.kpi_balance = self._crear_tarjeta_kpi(kpi_row, 3, "Balance disponible", "#0F172A")
 
         # --- Dos columnas principales ---
-        main_grid = ctk.CTkFrame(self.scroll, fg_color="transparent")
+        main_grid = ctk.CTkFrame(self.frame_dashboard, fg_color="transparent")
         main_grid.pack(fill="x", pady=(0, 16))
         main_grid.grid_columnconfigure(0, weight=1, uniform="cols")
         main_grid.grid_columnconfigure(1, weight=1, uniform="cols")
 
-        # Columna izquierda: Calendario mensual
         cal_card = ctk.CTkFrame(
             main_grid,
             fg_color="#FFFFFF",
@@ -153,7 +287,6 @@ class AppFinanzas(ctk.CTk):
         self.cal_grid = ctk.CTkFrame(cal_card, fg_color="transparent")
         self.cal_grid.pack(fill="both", expand=True, padx=14, pady=(0, 16))
 
-        # Columna derecha: Resumen del día + Movimientos de la fecha + Registro rápido
         right_col = ctk.CTkFrame(main_grid, fg_color="transparent")
         right_col.grid(row=0, column=1, padx=(10, 0), sticky="nsew")
 
@@ -207,7 +340,6 @@ class AppFinanzas(ctk.CTk):
         )
         self.lbl_mov_fecha.pack(anchor="w", padx=18, pady=(0, 16))
 
-        # Registro rápido
         reg_card = ctk.CTkFrame(
             right_col,
             fg_color="#FFFFFF",
@@ -289,7 +421,7 @@ class AppFinanzas(ctk.CTk):
 
         # --- Historial del mes ---
         hist_card = ctk.CTkFrame(
-            self.scroll,
+            self.frame_dashboard,
             fg_color="#FFFFFF",
             corner_radius=12,
             border_width=1,
@@ -394,11 +526,108 @@ class AppFinanzas(ctk.CTk):
         self.entry_fecha.insert(0, self.fecha_seleccionada)
         self.cargar_datos_mes()
 
-    def aviso_pdf(self):
-        self.lbl_estado.configure(
-            text="Exportación PDF pendiente de conectar al endpoint correspondiente.",
-            text_color="#2563EB",
+    def descargar_pdf_mensual(self):
+        if self.id_usuario is None:
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text="Inicia sesión primero.", text_color="#DC2626")
+            return
+
+        prefijo_mes = f"{self.anio}-{self.mes:02d}"
+        ruta = filedialog.asksaveasfilename(
+            defaultextension=".pdf",
+            filetypes=[("Archivo PDF", "*.pdf")],
+            initialfile=f"balance_{prefijo_mes}.pdf",
+            title="Guardar reporte mensual PDF",
         )
+        if not ruta:
+            return
+
+        ingresos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "INGRESO")
+        gastos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "GASTO")
+        ahorro = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "AHORRO")
+        balance = ingresos - gastos - ahorro
+
+        doc = SimpleDocTemplate(
+            ruta,
+            pagesize=letter,
+            leftMargin=48,
+            rightMargin=48,
+            topMargin=48,
+            bottomMargin=48,
+        )
+        styles = getSampleStyleSheet()
+        titulo_style = styles["Heading1"].clone("BalanceTitulo")
+        titulo_style.fontName = "Helvetica"
+        titulo_style.fontSize = 20
+        titulo_style.leading = 26
+        titulo_style.textColor = colors.HexColor("#111827")
+        titulo_style.spaceAfter = 16
+
+        linea_style = styles["Normal"].clone("BalanceLinea")
+        linea_style.fontName = "Helvetica"
+        linea_style.fontSize = 12
+        linea_style.leading = 22
+        linea_style.textColor = colors.HexColor("#111827")
+
+        elementos = [
+            Paragraph(f"Balance Mensual - {prefijo_mes}", titulo_style),
+            Paragraph(f"Ingresos totales: {fmt_moneda(ingresos)} COP", linea_style),
+            Paragraph(f"Gastos totales: {fmt_moneda(gastos)} COP", linea_style),
+            Paragraph(f"Ahorro acumulado: {fmt_moneda(ahorro)} COP", linea_style),
+            Paragraph(f"Balance neto: {fmt_moneda(balance)} COP", linea_style),
+            Spacer(1, 20),
+        ]
+
+        movs_ordenados = sorted(
+            self.movimientos_mes,
+            key=lambda m: str(m.get("fecha_movimiento", "")),
+            reverse=True,
+        )
+
+        filas = [["Fecha", "Tipo", "Categoría", "Descripción", "Monto (COP)"]]
+        for m in movs_ordenados:
+            filas.append([
+                str(m.get("fecha_movimiento", "")),
+                str(m.get("tipo", "")),
+                str(m.get("categoria_nombre", "")),
+                str(m.get("descripcion", "")),
+                fmt_moneda(float(m.get("monto", 0))),
+            ])
+
+        tabla = Table(
+            filas,
+            colWidths=[88, 76, 118, 152, 82],
+            repeatRows=1,
+        )
+        tabla.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2B7BB9")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 10.5),
+            ("TOPPADDING", (0, 0), (-1, 0), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -1), 10.5),
+            ("TEXTCOLOR", (0, 1), (-1, -1), colors.HexColor("#374151")),
+            ("TOPPADDING", (0, 1), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 1), (-1, -1), 7),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+                colors.HexColor("#F3F4F6"),
+                colors.white,
+            ]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ]))
+        elementos.append(tabla)
+
+        try:
+            doc.build(elementos)
+            self.lbl_estado.configure(text="")
+            self.lbl_estado.grid_remove()
+        except Exception as exc:
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text=f"No se pudo generar el PDF: {exc}", text_color="#DC2626")
 
     def cargar_categorias(self, tipo: str):
         ok, data = self.api.obtener_categorias(tipo=tipo)
@@ -407,16 +636,15 @@ class AppFinanzas(ctk.CTk):
         if not ok:
             self.combo_categoria.configure(values=["Sin categorías"])
             self.combo_categoria.set("Sin categorías")
+            self.lbl_estado.grid()
             self.lbl_estado.configure(text=str(data), text_color="#DC2626")
             return
 
         if not isinstance(data, list) or not data:
             self.combo_categoria.configure(values=["Sin categorías"])
             self.combo_categoria.set("Sin categorías")
-            self.lbl_estado.configure(
-                text=f"Respuesta vacía para {tipo}",
-                text_color="#DC2626",
-            )
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text=f"Respuesta vacía para {tipo}", text_color="#DC2626")
             return
 
         nombres = []
@@ -431,20 +659,19 @@ class AppFinanzas(ctk.CTk):
         if not nombres:
             self.combo_categoria.configure(values=["Sin categorías"])
             self.combo_categoria.set("Sin categorías")
-            self.lbl_estado.configure(
-                text="Estructura de categoría inesperada en el backend",
-                text_color="#DC2626",
-            )
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text="Estructura de categoría inesperada en el backend", text_color="#DC2626")
             return
 
         self.combo_categoria.configure(values=nombres)
         self.combo_categoria.set(nombres[0])
-        self.lbl_estado.configure(
-            text=f"Categorías {tipo} cargadas ({len(nombres)})",
-            text_color="#16A34A",
-        )
+        self.lbl_estado.configure(text="")
+        self.lbl_estado.grid_remove()
 
     def cargar_datos_mes(self):
+        if self.id_usuario is None:
+            return
+
         prefijo_mes = f"{self.anio}-{self.mes:02d}"
         self.lbl_titulo.configure(text=f"Gestor de Finanzas - {prefijo_mes}")
         self.lbl_hist_titulo.configure(text=f"Historial del mes ({prefijo_mes})")
@@ -578,9 +805,15 @@ class AppFinanzas(ctk.CTk):
             )
 
     def guardar_movimiento(self):
+        if self.id_usuario is None:
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text="Inicia sesión primero.", text_color="#DC2626")
+            return
+
         cat_nombre = self.combo_categoria.get()
         id_cat = self.categorias_por_nombre.get(cat_nombre)
         if id_cat is None:
+            self.lbl_estado.grid()
             self.lbl_estado.configure(text="Selecciona una categoría válida.", text_color="#DC2626")
             return
 
@@ -589,11 +822,13 @@ class AppFinanzas(ctk.CTk):
             if monto <= 0:
                 raise ValueError()
         except ValueError:
+            self.lbl_estado.grid()
             self.lbl_estado.configure(text="Ingresa un monto mayor que 0.", text_color="#DC2626")
             return
 
         desc = self.entry_desc.get().strip()
         if not (2 <= len(desc) <= 120):
+            self.lbl_estado.grid()
             self.lbl_estado.configure(text="La descripción debe tener entre 2 y 120 caracteres.", text_color="#DC2626")
             return
 
@@ -609,13 +844,15 @@ class AppFinanzas(ctk.CTk):
             fecha_movimiento=fecha_str,
         )
         if not ok:
+            self.lbl_estado.grid()
             self.lbl_estado.configure(text=f"Error: {res}", text_color="#DC2626")
             return
 
         self.entry_monto.delete(0, "end")
         self.entry_desc.delete(0, "end")
         self.fecha_seleccionada = fecha_str
-        self.lbl_estado.configure(text="Movimiento guardado.", text_color="#16A34A")
+        self.lbl_estado.configure(text="")
+        self.lbl_estado.grid_remove()
         self.cargar_datos_mes()
 
 
