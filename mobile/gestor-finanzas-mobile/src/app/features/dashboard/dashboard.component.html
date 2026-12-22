@@ -1,0 +1,295 @@
+<div class="mobile-app">
+  
+  <header class="app-header">
+    @if (tabActual() === 'INICIO') {
+      <div class="greeting">
+        <h1>Hola, {{ authService.nombreUsuario() }}</h1>
+        <p>Gestor de Finanzas</p>
+      </div>
+      <button type="button" class="avatar-btn" (click)="tabActual.set('PERFIL')">
+        {{ authService.nombreUsuario().charAt(0).toUpperCase() }}
+      </button>
+    } @else {
+      <h1 class="page-title">
+        @if (tabActual() === 'CALENDARIO') { Calendario mensual }
+        @if (tabActual() === 'HISTORIAL') { Historial }
+        @if (tabActual() === 'PERFIL') { Perfil y opciones }
+      </h1>
+    }
+  </header>
+
+ 
+  @if (tabActual() !== 'PERFIL') {
+    <div class="month-selector">
+      <button type="button" (click)="cambiarMes(-1)" aria-label="Mes anterior">‹</button>
+      <span>{{ nombreMesActual() }}</span>
+      <button type="button" (click)="cambiarMes(1)" aria-label="Mes siguiente">›</button>
+    </div>
+  }
+
+ 
+  <main class="app-content">
+    
+    <!-- PESTAÑA 1: INICIO -->
+    @if (tabActual() === 'INICIO') {
+      <section class="hero-card">
+        <span>Balance disponible</span>
+        <strong>${{ resumenMensual().balance | number: '1.0-0' }}</strong>
+      </section>
+
+      <section class="mini-kpis">
+        <article class="mini-kpi">
+          <small>Ingresos</small>
+          <strong class="positive">${{ resumenMensual().ingresosTotales | number: '1.0-0' }}</strong>
+        </article>
+        <article class="mini-kpi">
+          <small>Gastos</small>
+          <strong class="negative">${{ resumenMensual().gastosTotales | number: '1.0-0' }}</strong>
+        </article>
+        <article class="mini-kpi">
+          <small>Ahorro</small>
+          <strong class="saving">${{ resumenMensual().ahorroTotal | number: '1.0-0' }}</strong>
+        </article>
+      </section>
+
+      <section class="section-block">
+        <div class="section-head">
+          <h2>Movimientos recientes</h2>
+          <button type="button" class="link-btn" (click)="tabActual.set('HISTORIAL')">
+            Ver todos
+          </button>
+        </div>
+
+        @if (movimientosRecientes().length === 0) {
+          <p class="empty-msg">No hay movimientos en este mes.</p>
+        } @else {
+          <div class="tx-list">
+            @for (mov of movimientosRecientes(); track mov.id) {
+              <div class="tx-item">
+                <div class="tx-icon" [class]="mov.tipo.toLowerCase()">
+                  {{ mov.tipo === 'INGRESO' ? '↗' : mov.tipo === 'AHORRO' ? '★' : '↘' }}
+                </div>
+                <div class="tx-info">
+                  <strong>{{ mov.categoria }}</strong>
+                  <small>{{ mov.fecha }} · {{ mov.descripcion }}</small>
+                </div>
+                <span class="tx-amount" [class.positive]="mov.tipo === 'INGRESO'" [class.negative]="mov.tipo === 'GASTO'" [class.saving]="mov.tipo === 'AHORRO'">
+                  {{ mov.tipo === 'INGRESO' ? '+' : '-' }}${{ mov.monto | number: '1.0-0' }}
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    
+    @if (tabActual() === 'CALENDARIO') {
+      <section class="card-panel">
+        <div class="weekdays">
+          <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+        </div>
+
+        <div class="calendar-grid">
+          @for (celda of celdasCalendario(); track $index) {
+            @if (celda.fecha) {
+              <button
+                type="button"
+                class="day-cell"
+                [class.selected]="celda.fecha === diaSeleccionado()"
+                (click)="seleccionarDia(celda.fecha)"
+              >
+                <span class="day-num">{{ celda.diaNumero }}</span>
+                <div class="dots">
+                  @if (celda.tieneIngreso) { <span class="dot green"></span> }
+                  @if (celda.tieneGasto) { <span class="dot red"></span> }
+                  @if (celda.tieneAhorro) { <span class="dot blue"></span> }
+                </div>
+              </button>
+            } @else {
+              <div class="day-empty"></div>
+            }
+          }
+        </div>
+      </section>
+
+      <section class="card-panel">
+        <h3>Resumen ({{ resumenDelDia().fecha }})</h3>
+        <div class="day-summary-row">
+          <div>
+            <small>Ingresos</small>
+            <strong class="positive">${{ resumenDelDia().ingresos | number: '1.0-0' }}</strong>
+          </div>
+          <div>
+            <small>Gastos</small>
+            <strong class="negative">${{ resumenDelDia().gastos | number: '1.0-0' }}</strong>
+          </div>
+          <div>
+            <small>Balance</small>
+            <strong>${{ resumenDelDia().balanceDia | number: '1.0-0' }}</strong>
+          </div>
+        </div>
+
+        @if (movimientosDelDia().length === 0) {
+          <p class="empty-msg">No hay movimientos para este día.</p>
+          <button type="button" class="link-btn" (click)="abrirModalRegistro()">
+            + Registrar movimiento en esta fecha
+          </button>
+        } @else {
+          <div class="tx-list">
+            @for (mov of movimientosDelDia(); track mov.id) {
+              <div class="tx-item">
+                <div class="tx-info">
+                  <strong>{{ mov.categoria }}</strong>
+                  <small>{{ mov.descripcion }}</small>
+                </div>
+                <span class="tx-amount" [class.positive]="mov.tipo === 'INGRESO'" [class.negative]="mov.tipo !== 'INGRESO'">
+                  {{ mov.tipo === 'INGRESO' ? '+' : '-' }}${{ mov.monto | number: '1.0-0' }}
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    <!-- PESTAÑA 3: HISTORIAL -->
+    @if (tabActual() === 'HISTORIAL') {
+      <div class="filter-chips">
+        <button type="button" [class.active]="filtroTipo() === 'TODOS'" (click)="filtroTipo.set('TODOS')">Todos</button>
+        <button type="button" [class.active]="filtroTipo() === 'INGRESO'" (click)="filtroTipo.set('INGRESO')">Ingresos</button>
+        <button type="button" [class.active]="filtroTipo() === 'GASTO'" (click)="filtroTipo.set('GASTO')">Gastos</button>
+        <button type="button" [class.active]="filtroTipo() === 'AHORRO'" (click)="filtroTipo.set('AHORRO')">Ahorro</button>
+      </div>
+
+      <section class="section-block">
+        @if (movimientosFiltradosMes().length === 0) {
+          <p class="empty-msg">No hay movimientos con este filtro.</p>
+        } @else {
+          <div class="tx-list">
+            @for (item of movimientosFiltradosMes(); track item.id) {
+              <div class="tx-item">
+                <div class="tx-icon" [class]="item.tipo.toLowerCase()">
+                  {{ item.tipo === 'INGRESO' ? '↗' : item.tipo === 'AHORRO' ? '★' : '↘' }}
+                </div>
+                <div class="tx-info">
+                  <strong>{{ item.categoria }}</strong>
+                  <small>{{ item.fecha }} · {{ item.descripcion }}</small>
+                </div>
+                <span class="tx-amount" [class.positive]="item.tipo === 'INGRESO'" [class.negative]="item.tipo === 'GASTO'" [class.saving]="item.tipo === 'AHORRO'">
+                  {{ item.tipo === 'INGRESO' ? '+' : '-' }}${{ item.monto | number: '1.0-0' }}
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+
+    
+    @if (tabActual() === 'PERFIL') {
+      <section class="card-panel profile-panel">
+        <div class="profile-info">
+          <strong>{{ authService.nombreUsuario() }}</strong>
+          <small>Sesión activa · Gestor de Finanzas</small>
+        </div>
+
+        <button type="button" class="btn-primary full" (click)="descargarBalanceMensualPdf()">
+          Descargar PDF mensual ({{ nombreMesActual() }})
+        </button>
+
+        <button type="button" class="btn-danger full" (click)="authService.logout()">
+          Cerrar sesión
+        </button>
+      </section>
+    }
+  </main>
+
+  
+  @if (modalRegistroAbierto()) {
+    <div class="modal-backdrop" (click)="cerrarModalRegistro()">
+      <div class="bottom-sheet" (click)="$event.stopPropagation()">
+        <div class="sheet-header">
+          <h2>Nuevo movimiento</h2>
+          <button type="button" class="close-btn" (click)="cerrarModalRegistro()">✕</button>
+        </div>
+
+        <form class="quick-form" [formGroup]="formulario" (ngSubmit)="registrarMovimiento()">
+          <div class="segmented-control">
+            <button type="button" [class.active]="tipoActual() === 'GASTO'" (click)="cambiarTipo('GASTO')">Gasto</button>
+            <button type="button" [class.active]="tipoActual() === 'INGRESO'" (click)="cambiarTipo('INGRESO')">Ingreso</button>
+            <button type="button" [class.active]="tipoActual() === 'AHORRO'" (click)="cambiarTipo('AHORRO')">Ahorro</button>
+          </div>
+
+          <label class="amount-label">
+            Monto
+            <div class="amount-input-wrap">
+              <span>$</span>
+              <input
+                type="number"
+                formControlName="monto"
+                min="0"
+                (focus)="limpiarMontoAlEnfocar()"
+                (blur)="restaurarMontoSiVacio()"
+              />
+            </div>
+          </label>
+
+          <label>
+            Categoría
+            <select formControlName="id_categoria">
+              @for (cat of categoriasDisponibles(); track cat.id_categoria) {
+                <option [value]="cat.id_categoria">{{ cat.nombre }}</option>
+              }
+            </select>
+          </label>
+
+          <label>
+            Fecha
+            <input type="date" formControlName="fecha" />
+          </label>
+
+          <label>
+            Descripción
+            <input
+              type="text"
+              formControlName="descripcion"
+              placeholder="Ej. Pago de servicios o mercado"
+              [class.input-error]="resaltarDescripcion()"
+            />
+            @if (resaltarDescripcion()) {
+              <small class="field-error">Ingresa una descripción (mínimo 3 caracteres).</small>
+            }
+          </label>
+
+          <button type="submit" class="btn-primary full" [disabled]="guardando()">
+            {{ guardando() ? 'Guardando...' : 'Guardar movimiento' }}
+          </button>
+        </form>
+      </div>
+    </div>
+  }
+
+  
+  <nav class="bottom-nav">
+    <button type="button" [class.active]="tabActual() === 'INICIO'" (click)="tabActual.set('INICIO')">
+      <img src="assets/icon/home.png" alt="Inicio" class="nav-icon" />
+      <small>Inicio</small>
+    </button>
+    <button type="button" [class.active]="tabActual() === 'CALENDARIO'" (click)="tabActual.set('CALENDARIO')">
+      <img src="assets/icon/calendario.png" alt="Calendario" class="nav-icon" />
+      <small>Calendario</small>
+    </button>
+    <button type="button" class="fab-btn" (click)="abrirModalRegistro()" aria-label="Nuevo movimiento">
+      +
+    </button>
+    <button type="button" [class.active]="tabActual() === 'HISTORIAL'" (click)="tabActual.set('HISTORIAL')">
+      <img src="assets/icon/historial.png" alt="Historial" class="nav-icon" />
+      <small>Historial</small>
+    </button>
+    <button type="button" [class.active]="tabActual() === 'PERFIL'" (click)="tabActual.set('PERFIL')">
+      <img src="assets/icon/perfil.png" alt="Perfil" class="nav-icon" />
+      <small>Perfil</small>
+    </button>
+  </nav>
+</div>
