@@ -161,3 +161,10 @@ __pycache__/
 
 .env
 *.env
+
+# Python virtual environments
+.venv/
+**/.venv/
+venv/
+env/
+*.py[cod]

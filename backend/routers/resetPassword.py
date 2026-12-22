@@ -40,27 +40,28 @@ def reset_password(data: ResetPasswordRequest):
 
     conn = obtener_conexion()
     try:
-        usuario = conn.execute(
-            "SELECT id_config, correo, password_hash "
-            "FROM configuracion_usuario WHERE LOWER(correo) = ?",
-            (correo.strip().lower(),),
-        ).fetchone()
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id_config, correo, password_hash "
+                "FROM configuracion_usuario WHERE LOWER(correo) = %s",
+                (correo.strip().lower(),),
+            )
+            usuario = cursor.fetchone()
 
-      
-        if not usuario or not hmac.compare_digest(
-            huella_token, huella_password(usuario["password_hash"])
-        ):
-            raise HTTPException(status_code=400, detail=ERROR_TOKEN)
+            if not usuario or not hmac.compare_digest(
+                huella_token, huella_password(usuario["password_hash"])
+            ):
+                raise HTTPException(status_code=400, detail=ERROR_TOKEN)
 
-        conn.execute(
-            "UPDATE configuracion_usuario SET password_hash = ? WHERE id_config = ?",
-            (cifrar_password(data.new_password), usuario["id_config"]),
-        )
-        conn.execute(
-            "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
-            ("PASSWORD_RESTABLECIDA", f"Contraseña restablecida: {usuario['correo']}"),
-        )
-        conn.commit()
+            cursor.execute(
+                "UPDATE configuracion_usuario SET password_hash = %s WHERE id_config = %s",
+                (cifrar_password(data.new_password), usuario["id_config"]),
+            )
+            cursor.execute(
+                "INSERT INTO auditoria_logs (accion, detalle) VALUES (%s, %s)",
+                ("PASSWORD_RESTABLECIDA", f"Contraseña restablecida: {usuario['correo']}"),
+            )
+            conn.commit()
     finally:
         conn.close()
 

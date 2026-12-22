@@ -24,47 +24,47 @@ def listar_movimientos(
 ):
     conn = obtener_conexion()
     try:
-        cursor = conn.cursor()
-        condiciones = ["m.id_usuario = ?"]
-        parametros: list[object] = [id_usuario]
+        with conn.cursor() as cursor:
+            condiciones = ["m.id_usuario = %s"]
+            parametros: list[object] = [id_usuario]
 
-        if tipo:
-            tipo_upper = tipo.upper()
-            if tipo_upper not in ("INGRESO", "GASTO", "AHORRO"):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="El tipo debe ser INGRESO, GASTO o AHORRO",
-                )
-            condiciones.append("m.tipo = ?")
-            parametros.append(tipo_upper)
+            if tipo:
+                tipo_upper = tipo.upper()
+                if tipo_upper not in ("INGRESO", "GASTO", "AHORRO"):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="El tipo debe ser INGRESO, GASTO o AHORRO",
+                    )
+                condiciones.append("m.tipo = %s")
+                parametros.append(tipo_upper)
 
-        if fecha:
-            condiciones.append("m.fecha_movimiento = ?")
-            parametros.append(fecha)
+            if fecha:
+                condiciones.append("m.fecha_movimiento = %s")
+                parametros.append(fecha)
 
-        where_sql = f"WHERE {' AND '.join(condiciones)}"
+            where_sql = f"WHERE {' AND '.join(condiciones)}"
 
-        cursor.execute(
-            f"""
-            SELECT
-                m.id_movimiento,
-                m.id_usuario,
-                m.id_categoria,
-                c.nombre AS categoria_nombre,
-                c.color_hex AS categoria_color,
-                m.descripcion,
-                m.monto,
-                m.tipo,
-                m.fecha_movimiento,
-                m.fecha_registro
-            FROM movimientos m
-            INNER JOIN categorias c ON m.id_categoria = c.id_categoria
-            {where_sql}
-            ORDER BY m.fecha_movimiento DESC, m.id_movimiento DESC
-            """,
-            parametros,
-        )
-        return [dict(row) for row in cursor.fetchall()]
+            cursor.execute(
+                f"""
+                SELECT
+                    m.id_movimiento,
+                    m.id_usuario,
+                    m.id_categoria,
+                    c.nombre AS categoria_nombre,
+                    c.color_hex AS categoria_color,
+                    m.descripcion,
+                    m.monto,
+                    m.tipo,
+                    m.fecha_movimiento,
+                    m.fecha_registro
+                FROM movimientos m
+                INNER JOIN categorias c ON m.id_categoria = c.id_categoria
+                {where_sql}
+                ORDER BY m.fecha_movimiento DESC, m.id_movimiento DESC
+                """,
+                parametros,
+            )
+            return [dict(row) for row in cursor.fetchall()]
     finally:
         conn.close()
 
@@ -80,81 +80,83 @@ def listar_movimientos(
 def crear_movimiento(movimiento: MovimientoCreate):
     conn = obtener_conexion()
     try:
-        cursor = conn.cursor()
-
-        cursor.execute(
-            "SELECT id_config FROM configuracion_usuario WHERE id_config = ?",
-            (movimiento.id_usuario,),
-        )
-        if not cursor.fetchone():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="El usuario indicado no existe",
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id_config FROM configuracion_usuario WHERE id_config = %s",
+                (movimiento.id_usuario,),
             )
+            if not cursor.fetchone():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="El usuario indicado no existe",
+                )
 
-        cursor.execute(
-            "SELECT id_categoria, nombre, tipo FROM categorias WHERE id_categoria = ?",
-            (movimiento.id_categoria,),
-        )
-        categoria = cursor.fetchone()
-        if not categoria:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="La categoría indicada no existe",
+            cursor.execute(
+                "SELECT id_categoria, nombre, tipo FROM categorias WHERE id_categoria = %s",
+                (movimiento.id_categoria,),
             )
+            categoria = cursor.fetchone()
+            if not categoria:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="La categoría indicada no existe",
+                )
 
-        if categoria["tipo"] != movimiento.tipo:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"La categoría '{categoria['nombre']}' es de tipo {categoria['tipo']}, no {movimiento.tipo}",
+            if categoria["tipo"] != movimiento.tipo:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"La categoría '{categoria['nombre']}' es de tipo {categoria['tipo']}, no {movimiento.tipo}",
+                )
+
+            descripcion_limpia = movimiento.descripcion.strip()
+            cursor.execute(
+                """
+                INSERT INTO movimientos (id_usuario, id_categoria, descripcion, monto, tipo, fecha_movimiento)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id_movimiento
+                """,
+                (
+                    movimiento.id_usuario,
+                    movimiento.id_categoria,
+                    descripcion_limpia,
+                    movimiento.monto,
+                    movimiento.tipo,
+                    movimiento.fecha_movimiento,
+                ),
             )
+            fila_id = cursor.fetchone()
+            nuevo_id = fila_id["id_movimiento"] if isinstance(fila_id, dict) else fila_id[0]
 
-        descripcion_limpia = movimiento.descripcion.strip()
-        cursor.execute(
-            """
-            INSERT INTO movimientos (id_usuario, id_categoria, descripcion, monto, tipo, fecha_movimiento)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                movimiento.id_usuario,
-                movimiento.id_categoria,
-                descripcion_limpia,
-                movimiento.monto,
-                movimiento.tipo,
-                movimiento.fecha_movimiento,
-            ),
-        )
-        nuevo_id = cursor.lastrowid
+            cursor.execute(
+                "INSERT INTO auditoria_logs (accion, detalle) VALUES (%s, %s)",
+                (
+                    "CREAR_MOVIMIENTO",
+                    f"Usuario #{movimiento.id_usuario}: {movimiento.tipo} de {movimiento.monto} en '{categoria['nombre']}' ({movimiento.fecha_movimiento})",
+                ),
+            )
+            conn.commit()
 
-        cursor.execute(
-            "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
-            (
-                "CREAR_MOVIMIENTO",
-                f"Usuario #{movimiento.id_usuario}: {movimiento.tipo} de {movimiento.monto} en '{categoria['nombre']}' ({movimiento.fecha_movimiento})",
-            ),
-        )
-        conn.commit()
-
-        cursor.execute(
-            """
-            SELECT
-                m.id_movimiento,
-                m.id_usuario,
-                m.id_categoria,
-                c.nombre AS categoria_nombre,
-                c.color_hex AS categoria_color,
-                m.descripcion,
-                m.monto,
-                m.tipo,
-                m.fecha_movimiento,
-                m.fecha_registro
-            FROM movimientos m
-            INNER JOIN categorias c ON m.id_categoria = c.id_categoria
-            WHERE m.id_movimiento = ?
-            """,
-            (nuevo_id,),
-        )
-        return dict(cursor.fetchone())
+            cursor.execute(
+                """
+                SELECT
+                    m.id_movimiento,
+                    m.id_usuario,
+                    m.id_categoria,
+                    c.nombre AS categoria_nombre,
+                    c.color_hex AS categoria_color,
+                    m.descripcion,
+                    m.monto,
+                    m.tipo,
+                    m.fecha_movimiento,
+                    m.fecha_registro
+                FROM movimientos m
+                INNER JOIN categorias c ON m.id_categoria = c.id_categoria
+                WHERE m.id_movimiento = %s
+                """,
+                (nuevo_id,),
+            )
+            creado = cursor.fetchone()
+            return dict(creado) if creado else None
     finally:
         conn.close()
 
@@ -169,34 +171,34 @@ def eliminar_movimiento(
 ):
     conn = obtener_conexion()
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT id_movimiento, descripcion, monto, tipo
-            FROM movimientos
-            WHERE id_movimiento = ? AND id_usuario = ?
-            """,
-            (id_movimiento, id_usuario),
-        )
-        movimiento = cursor.fetchone()
-        if not movimiento:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Movimiento no encontrado",
+        with conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id_movimiento, descripcion, monto, tipo
+                FROM movimientos
+                WHERE id_movimiento = %s AND id_usuario = %s
+                """,
+                (id_movimiento, id_usuario),
             )
+            movimiento = cursor.fetchone()
+            if not movimiento:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Movimiento no encontrado",
+                )
 
-        cursor.execute(
-            "DELETE FROM movimientos WHERE id_movimiento = ? AND id_usuario = ?",
-            (id_movimiento, id_usuario),
-        )
-        cursor.execute(
-            "INSERT INTO auditoria_logs (accion, detalle) VALUES (?, ?)",
-            (
-                "ELIMINAR_MOVIMIENTO",
-                f"Usuario #{id_usuario} eliminó {movimiento['tipo']} #{id_movimiento} por {movimiento['monto']}",
-            ),
-        )
-        conn.commit()
-        return {"mensaje": "Movimiento eliminado correctamente", "id_movimiento": id_movimiento}
+            cursor.execute(
+                "DELETE FROM movimientos WHERE id_movimiento = %s AND id_usuario = %s",
+                (id_movimiento, id_usuario),
+            )
+            cursor.execute(
+                "INSERT INTO auditoria_logs (accion, detalle) VALUES (%s, %s)",
+                (
+                    "ELIMINAR_MOVIMIENTO",
+                    f"Usuario #{id_usuario} eliminó {movimiento['tipo']} #{id_movimiento} por {movimiento['monto']}",
+                ),
+            )
+            conn.commit()
+            return {"mensaje": "Movimiento eliminado correctamente", "id_movimiento": id_movimiento}
     finally:
         conn.close()
