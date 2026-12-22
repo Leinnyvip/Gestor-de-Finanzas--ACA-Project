@@ -18,6 +18,9 @@ interface CeldaCalendario {
   diaNumero: number | null;
   cantidadMovimientos: number;
   balanceDia: number;
+  tieneIngreso: boolean;
+  tieneGasto: boolean;
+  tieneAhorro: boolean;
 }
 
 @Component({
@@ -34,6 +37,9 @@ export class DashboardComponent implements OnInit {
   readonly errorMensaje = signal<string | null>(null);
   readonly resaltarDescripcion = signal(false);
 
+  readonly tabActual = signal<'INICIO' | 'CALENDARIO' | 'HISTORIAL' | 'PERFIL'>('INICIO');
+  readonly modalRegistroAbierto = signal<boolean>(false);
+
   readonly mesActual = signal<string>(this.obtenerMesHoy()); // YYYY-MM
   readonly diaSeleccionado = signal<string>(this.obtenerFechaHoy()); // YYYY-MM-DD
   readonly filtroTipo = signal<'TODOS' | TipoMovimiento>('TODOS');
@@ -49,6 +55,25 @@ export class DashboardComponent implements OnInit {
     descripcion: ['', [Validators.required, Validators.minLength(3)]],
   });
 
+  readonly nombreMesActual = computed(() => {
+    const [anioStr, mesStr] = this.mesActual().split('-');
+    const meses = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    return `${meses[Number(mesStr) - 1]} ${anioStr}`;
+  });
+
   readonly categoriasDisponibles = computed<Categoria[]>(() => {
     const tipo = this.tipoActual();
     return this.categoriasBackend().filter((c) => c.tipo === tipo);
@@ -56,6 +81,10 @@ export class DashboardComponent implements OnInit {
 
   readonly movimientosDelMes = computed(() =>
     this.movimientos().filter((m) => m.fecha.startsWith(this.mesActual())),
+  );
+
+  readonly movimientosRecientes = computed(() =>
+    this.movimientosDelMes().slice(0, 4),
   );
 
   readonly resumenMensual = computed(() => {
@@ -126,6 +155,9 @@ export class DashboardComponent implements OnInit {
         diaNumero: null,
         cantidadMovimientos: 0,
         balanceDia: 0,
+        tieneIngreso: false,
+        tieneGasto: false,
+        tieneAhorro: false,
       });
     }
 
@@ -142,29 +174,14 @@ export class DashboardComponent implements OnInit {
         diaNumero: dia,
         cantidadMovimientos: delDia.length,
         balanceDia,
+        tieneIngreso: delDia.some((m) => m.tipo === 'INGRESO'),
+        tieneGasto: delDia.some((m) => m.tipo === 'GASTO'),
+        tieneAhorro: delDia.some((m) => m.tipo === 'AHORRO'),
       });
     }
 
     return celdas;
   });
-
-  limpiarMontoAlEnfocar(): void {
-    const control = this.formulario.controls.monto;
-    if (control.value === 0 || control.value === null) {
-      control.setValue(null as unknown as number, { emitEvent: false });
-    }
-  }
-
-  restaurarMontoSiVacio(): void {
-    const control = this.formulario.controls.monto;
-    if (
-      control.value === null ||
-      control.value === ('' as unknown as number) ||
-      Number.isNaN(Number(control.value))
-    ) {
-      control.setValue(0);
-    }
-  }
 
   constructor(
     private readonly fb: FormBuilder,
@@ -186,6 +203,32 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargarDatosIniciales();
+  }
+
+  abrirModalRegistro(): void {
+    this.modalRegistroAbierto.set(true);
+  }
+
+  cerrarModalRegistro(): void {
+    this.modalRegistroAbierto.set(false);
+  }
+
+  limpiarMontoAlEnfocar(): void {
+    const control = this.formulario.controls.monto;
+    if (control.value === 0 || control.value === null) {
+      control.setValue(null as unknown as number, { emitEvent: false });
+    }
+  }
+
+  restaurarMontoSiVacio(): void {
+    const control = this.formulario.controls.monto;
+    if (
+      control.value === null ||
+      control.value === ('' as unknown as number) ||
+      Number.isNaN(Number(control.value))
+    ) {
+      control.setValue(0);
+    }
   }
 
   cargarDatosIniciales(): void {
@@ -272,6 +315,7 @@ export class DashboardComponent implements OnInit {
         this.diaSeleccionado.set(raw.fecha);
         this.formulario.patchValue({ monto: 0, descripcion: '' });
         this.guardando.set(false);
+        this.cerrarModalRegistro();
       },
       error: (err: HttpErrorResponse) => {
         this.guardando.set(false);
