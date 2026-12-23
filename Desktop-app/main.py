@@ -47,9 +47,11 @@ class AppFinanzas(ctk.CTk):
 
     def mostrar_login(self):
         self.frame_dashboard.pack_forget()
+        self.entry_login_email.delete(0, "end")
         self.entry_login_pass.delete(0, "end")
         self.lbl_login_estado.configure(text="", text_color="#DC2626")
         self.frame_login.pack(fill="both", expand=True)
+        self.entry_login_email.focus_set()
 
     def mostrar_dashboard(self):
         self.frame_login.pack_forget()
@@ -154,24 +156,65 @@ class AppFinanzas(ctk.CTk):
         )
         self.update_idletasks()
 
-        ok, msg = self.api.login(email=email, password=password)
+        ok, resp = self.api.login(email=email, password=password)
 
         self.btn_login.configure(state="normal", text="Iniciar sesión")
         if not ok:
+            self.api.logout()
+            msg = resp if isinstance(resp, str) else "No se pudo iniciar sesión."
             self.lbl_login_estado.configure(text=msg, text_color="#DC2626")
             return
 
-        # Ajusta estas claves si tu POST /api/login devuelve otro nombre de campo
-        self.id_usuario = 1
-        self.usuario_nombre = email
+        if self.api.id_usuario is None:
+            self.api.logout()
+            self.lbl_login_estado.configure(
+                text="El login no devolvió el identificador del usuario.",
+                text_color="#DC2626",
+            )
+            return
+
+        self._resetear_dashboard()
+        self.id_usuario = self.api.id_usuario
+        self.usuario_nombre = self.api.usuario_nombre or email
         self.mostrar_dashboard()
 
     def cerrar_sesion(self):
-        self.api.token = None
+        self.api.logout()
         self.id_usuario = None
         self.usuario_nombre = ""
-        self.movimientos_mes = []
+        self._resetear_dashboard()
         self.mostrar_login()
+
+    def _resetear_dashboard(self):
+        self.movimientos_mes = []
+        self.categorias_por_nombre.clear()
+        self.filtro_historial = "Todos"
+        self._actualizar_estilo_filtros()
+
+        hoy = date.today()
+        self.anio = hoy.year
+        self.mes = hoy.month
+        self.fecha_seleccionada = hoy.isoformat()
+
+        self.lbl_titulo.configure(text=f"Gestor de Finanzas - {self.anio}-{self.mes:02d}")
+        self.lbl_hist_titulo.configure(text=f"Historial del mes ({self.anio}-{self.mes:02d})")
+        self.lbl_sesion.configure(text="Sesión activa: -")
+
+        self.entry_fecha.delete(0, "end")
+        self.entry_fecha.insert(0, self.fecha_seleccionada)
+        self.entry_monto.delete(0, "end")
+        self.entry_desc.delete(0, "end")
+        self.combo_tipo.set("GASTO")
+        self.combo_categoria.configure(values=[])
+        self.combo_categoria.set("")
+
+        self.lbl_estado.configure(text="")
+        self.lbl_estado.grid_remove()
+
+        self.txt_historial.delete("1.0", "end")
+        self.render_kpis()
+        self.render_calendario()
+        self.render_resumen_dia()
 
     def _construir_layout(self):
         # --- Encabezado ---
@@ -312,16 +355,36 @@ class AppFinanzas(ctk.CTk):
         for c in range(2):
             mini_box.grid_columnconfigure(c, weight=1, uniform="mini")
 
-        self.lbl_dia_reg = ctk.CTkLabel(mini_box, text="Registros del día\n0", font=ctk.CTkFont(size=13, weight="bold"), justify="left")
+        self.lbl_dia_reg = ctk.CTkLabel(
+            mini_box, text="Registros del día\n0", font=ctk.CTkFont(size=13, weight="bold"), justify="left"
+        )
         self.lbl_dia_reg.grid(row=0, column=0, padx=14, pady=10, sticky="w")
 
-        self.lbl_dia_ing = ctk.CTkLabel(mini_box, text="Ingresos\n$0", font=ctk.CTkFont(size=13, weight="bold"), text_color="#16A34A", justify="left")
+        self.lbl_dia_ing = ctk.CTkLabel(
+            mini_box,
+            text="Ingresos\n$0",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#16A34A",
+            justify="left",
+        )
         self.lbl_dia_ing.grid(row=0, column=1, padx=14, pady=10, sticky="w")
 
-        self.lbl_dia_gas = ctk.CTkLabel(mini_box, text="Gastos\n$0", font=ctk.CTkFont(size=13, weight="bold"), text_color="#DC2626", justify="left")
+        self.lbl_dia_gas = ctk.CTkLabel(
+            mini_box,
+            text="Gastos\n$0",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#DC2626",
+            justify="left",
+        )
         self.lbl_dia_gas.grid(row=1, column=0, padx=14, pady=(0, 10), sticky="w")
 
-        self.lbl_dia_bal = ctk.CTkLabel(mini_box, text="Balance del día\n$0", font=ctk.CTkFont(size=13, weight="bold"), text_color="#0F172A", justify="left")
+        self.lbl_dia_bal = ctk.CTkLabel(
+            mini_box,
+            text="Balance del día\n$0",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#0F172A",
+            justify="left",
+        )
         self.lbl_dia_bal.grid(row=1, column=1, padx=14, pady=(0, 10), sticky="w")
 
         ctk.CTkLabel(
@@ -361,12 +424,16 @@ class AppFinanzas(ctk.CTk):
         form.grid_columnconfigure(0, weight=1)
         form.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(form, text="Fecha", font=ctk.CTkFont(size=12, weight="bold")).grid(row=0, column=0, sticky="w", padx=(0, 8))
+        ctk.CTkLabel(form, text="Fecha", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=0, column=0, sticky="w", padx=(0, 8)
+        )
         self.entry_fecha = ctk.CTkEntry(form, fg_color="#FFFFFF", border_color="#CBD5E1")
         self.entry_fecha.insert(0, self.fecha_seleccionada)
         self.entry_fecha.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(2, 10))
 
-        ctk.CTkLabel(form, text="Tipo", font=ctk.CTkFont(size=12, weight="bold")).grid(row=0, column=1, sticky="w", padx=(8, 0))
+        ctk.CTkLabel(form, text="Tipo", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=0, column=1, sticky="w", padx=(8, 0)
+        )
         self.combo_tipo = ctk.CTkOptionMenu(
             form,
             values=["GASTO", "INGRESO", "AHORRO"],
@@ -381,7 +448,9 @@ class AppFinanzas(ctk.CTk):
         self.combo_tipo.set("GASTO")
         self.combo_tipo.grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=(2, 10))
 
-        ctk.CTkLabel(form, text="Categoría", font=ctk.CTkFont(size=12, weight="bold")).grid(row=2, column=0, sticky="w", padx=(0, 8))
+        ctk.CTkLabel(form, text="Categoría", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=2, column=0, sticky="w", padx=(0, 8)
+        )
         self.combo_categoria = ctk.CTkOptionMenu(
             form,
             values=["Cargando..."],
@@ -394,11 +463,17 @@ class AppFinanzas(ctk.CTk):
         )
         self.combo_categoria.grid(row=3, column=0, sticky="ew", padx=(0, 8), pady=(2, 10))
 
-        ctk.CTkLabel(form, text="Monto", font=ctk.CTkFont(size=12, weight="bold")).grid(row=2, column=1, sticky="w", padx=(8, 0))
-        self.entry_monto = ctk.CTkEntry(form, placeholder_text="0", fg_color="#FFFFFF", border_color="#CBD5E1")
+        ctk.CTkLabel(form, text="Monto", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=2, column=1, sticky="w", padx=(8, 0)
+        )
+        self.entry_monto = ctk.CTkEntry(
+            form, placeholder_text="0", fg_color="#FFFFFF", border_color="#CBD5E1"
+        )
         self.entry_monto.grid(row=3, column=1, sticky="ew", padx=(8, 0), pady=(2, 10))
 
-        ctk.CTkLabel(form, text="Descripción", font=ctk.CTkFont(size=12, weight="bold")).grid(row=4, column=0, columnspan=2, sticky="w")
+        ctk.CTkLabel(form, text="Descripción", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=4, column=0, columnspan=2, sticky="w"
+        )
         self.entry_desc = ctk.CTkEntry(
             form,
             placeholder_text="Ej. Pago de servicios o mercado",
@@ -474,7 +549,12 @@ class AppFinanzas(ctk.CTk):
             border_width=1,
             border_color="#E2E8F0",
         )
-        card.grid(row=0, column=col, padx=(0 if col == 0 else 8, 0 if col == 3 else 8), sticky="ew")
+        card.grid(
+            row=0,
+            column=col,
+            padx=(0 if col == 0 else 8, 0 if col == 3 else 8),
+            sticky="ew",
+        )
 
         ctk.CTkLabel(card, text=titulo, font=ctk.CTkFont(size=12), text_color="#64748B").pack(
             anchor="w", padx=16, pady=(14, 4)
@@ -542,9 +622,15 @@ class AppFinanzas(ctk.CTk):
         if not ruta:
             return
 
-        ingresos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "INGRESO")
-        gastos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "GASTO")
-        ahorro = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "AHORRO")
+        ingresos = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "INGRESO"
+        )
+        gastos = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "GASTO"
+        )
+        ahorro = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "AHORRO"
+        )
         balance = ingresos - gastos - ahorro
 
         doc = SimpleDocTemplate(
@@ -651,7 +737,11 @@ class AppFinanzas(ctk.CTk):
         for cat in data:
             if isinstance(cat, dict):
                 nombre = cat.get("nombre") or cat.get("name") or ""
-                cat_id = cat.get("id_categoria") if cat.get("id_categoria") is not None else cat.get("id")
+                cat_id = (
+                    cat.get("id_categoria")
+                    if cat.get("id_categoria") is not None
+                    else cat.get("id")
+                )
                 if nombre and cat_id is not None:
                     self.categorias_por_nombre[str(nombre)] = int(cat_id)
                     nombres.append(str(nombre))
@@ -660,7 +750,9 @@ class AppFinanzas(ctk.CTk):
             self.combo_categoria.configure(values=["Sin categorías"])
             self.combo_categoria.set("Sin categorías")
             self.lbl_estado.grid()
-            self.lbl_estado.configure(text="Estructura de categoría inesperada en el backend", text_color="#DC2626")
+            self.lbl_estado.configure(
+                text="Estructura de categoría inesperada en el backend", text_color="#DC2626"
+            )
             return
 
         self.combo_categoria.configure(values=nombres)
@@ -679,10 +771,17 @@ class AppFinanzas(ctk.CTk):
         ok, data = self.api.listar_movimientos(id_usuario=self.id_usuario)
         if ok and isinstance(data, list):
             self.movimientos_mes = [
-                m for m in data if str(m.get("fecha_movimiento", "")).startswith(prefijo_mes)
+                m
+                for m in data
+                if str(m.get("fecha_movimiento", "")).startswith(prefijo_mes)
             ]
+            self.lbl_estado.configure(text="")
+            self.lbl_estado.grid_remove()
         else:
             self.movimientos_mes = []
+            msg = data if isinstance(data, str) else "No se pudieron cargar los movimientos."
+            self.lbl_estado.grid()
+            self.lbl_estado.configure(text=msg, text_color="#DC2626")
 
         self.render_kpis()
         self.render_calendario()
@@ -690,9 +789,15 @@ class AppFinanzas(ctk.CTk):
         self.render_historial()
 
     def render_kpis(self):
-        ingresos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "INGRESO")
-        gastos = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "GASTO")
-        ahorro = sum(float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "AHORRO")
+        ingresos = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "INGRESO"
+        )
+        gastos = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "GASTO"
+        )
+        ahorro = sum(
+            float(m.get("monto", 0)) for m in self.movimientos_mes if m.get("tipo") == "AHORRO"
+        )
         balance = ingresos - gastos - ahorro
 
         self.kpi_ingresos.configure(text=fmt_moneda(ingresos))
@@ -707,9 +812,12 @@ class AppFinanzas(ctk.CTk):
         dias_semana = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
         for c, d in enumerate(dias_semana):
             self.cal_grid.grid_columnconfigure(c, weight=1, uniform="cal")
-            ctk.CTkLabel(self.cal_grid, text=d, font=ctk.CTkFont(size=12, weight="bold"), text_color="#475569").grid(
-                row=0, column=c, pady=(0, 6)
-            )
+            ctk.CTkLabel(
+                self.cal_grid,
+                text=d,
+                font=ctk.CTkFont(size=12, weight="bold"),
+                text_color="#475569",
+            ).grid(row=0, column=c, pady=(0, 6))
 
         por_dia: dict[str, list[dict]] = {}
         for m in self.movimientos_mes:
@@ -730,7 +838,9 @@ class AppFinanzas(ctk.CTk):
                 texto_btn = str(dia)
                 if movs_dia:
                     neto = sum(
-                        float(x.get("monto", 0)) if x.get("tipo") == "INGRESO" else -float(x.get("monto", 0))
+                        float(x.get("monto", 0))
+                        if x.get("tipo") == "INGRESO"
+                        else -float(x.get("monto", 0))
                         for x in movs_dia
                     )
                     texto_btn = f"{dia}\n{len(movs_dia)} reg.\n{fmt_moneda(neto)}"
@@ -744,7 +854,9 @@ class AppFinanzas(ctk.CTk):
                     hover_color="#DBEAFE" if seleccionado else "#F1F5F9",
                     border_width=1.5 if seleccionado else 1,
                     border_color="#2563EB" if seleccionado else "#E2E8F0",
-                    font=ctk.CTkFont(size=11, weight="bold" if seleccionado or movs_dia else "normal"),
+                    font=ctk.CTkFont(
+                        size=11, weight="bold" if seleccionado or movs_dia else "normal"
+                    ),
                     command=lambda f=fecha_str: self.seleccionar_fecha(f),
                 )
                 btn.grid(row=r, column=c, padx=3, pady=3, sticky="nsew")
@@ -758,7 +870,9 @@ class AppFinanzas(ctk.CTk):
 
     def render_resumen_dia(self):
         self.lbl_resumen_dia.configure(text=f"Resumen del día ({self.fecha_seleccionada})")
-        movs = [m for m in self.movimientos_mes if str(m.get("fecha_movimiento")) == self.fecha_seleccionada]
+        movs = [
+            m for m in self.movimientos_mes if str(m.get("fecha_movimiento")) == self.fecha_seleccionada
+        ]
 
         ing = sum(float(m.get("monto", 0)) for m in movs if m.get("tipo") == "INGRESO")
         gas = sum(float(m.get("monto", 0)) for m in movs if m.get("tipo") == "GASTO")
@@ -829,13 +943,16 @@ class AppFinanzas(ctk.CTk):
         desc = self.entry_desc.get().strip()
         if not (2 <= len(desc) <= 120):
             self.lbl_estado.grid()
-            self.lbl_estado.configure(text="La descripción debe tener entre 2 y 120 caracteres.", text_color="#DC2626")
+            self.lbl_estado.configure(
+                text="La descripción debe tener entre 2 y 120 caracteres.",
+                text_color="#DC2626",
+            )
             return
 
         fecha_str = self.entry_fecha.get().strip()
-        tipo = self.combo_tipo.get().strip()
+        tipo = self.combo_tipo.get()
 
-        ok, res = self.api.crear_movimiento(
+        ok, resp = self.api.crear_movimiento(
             id_usuario=self.id_usuario,
             id_categoria=id_cat,
             descripcion=desc,
@@ -844,15 +961,17 @@ class AppFinanzas(ctk.CTk):
             fecha_movimiento=fecha_str,
         )
         if not ok:
+            msg = resp if isinstance(resp, str) else "No se pudo guardar el movimiento."
             self.lbl_estado.grid()
-            self.lbl_estado.configure(text=f"Error: {res}", text_color="#DC2626")
+            self.lbl_estado.configure(text=msg, text_color="#DC2626")
             return
 
         self.entry_monto.delete(0, "end")
         self.entry_desc.delete(0, "end")
-        self.fecha_seleccionada = fecha_str
         self.lbl_estado.configure(text="")
         self.lbl_estado.grid_remove()
+
+        # Sincroniza desde el backend para mantener paridad con web y mobile
         self.cargar_datos_mes()
 
 
