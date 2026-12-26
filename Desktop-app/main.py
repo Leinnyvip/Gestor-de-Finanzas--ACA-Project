@@ -770,11 +770,22 @@ class AppFinanzas(ctk.CTk):
 
         ok, data = self.api.listar_movimientos(id_usuario=self.id_usuario)
         if ok and isinstance(data, list):
-            self.movimientos_mes = [
-                m
-                for m in data
-                if str(m.get("fecha_movimiento", "")).startswith(prefijo_mes)
-            ]
+            limpios: list[dict] = []
+            for m in data:
+                if not isinstance(m, dict):
+                    continue
+                fecha_raw = str(m.get("fecha_movimiento", ""))[:10]
+                if not fecha_raw.startswith(prefijo_mes):
+                    continue
+                try:
+                    monto = float(m.get("monto", 0))
+                except (TypeError, ValueError):
+                    continue
+                item = dict(m)
+                item["fecha_movimiento"] = fecha_raw
+                item["monto"] = monto
+                limpios.append(item)
+            self.movimientos_mes = limpios
             self.lbl_estado.configure(text="")
             self.lbl_estado.grid_remove()
         else:
@@ -869,14 +880,24 @@ class AppFinanzas(ctk.CTk):
         self.render_resumen_dia()
 
     def render_resumen_dia(self):
-        self.lbl_resumen_dia.configure(text=f"Resumen del día ({self.fecha_seleccionada})")
+        fecha_obj = str(self.fecha_seleccionada)[:10]
+        self.lbl_resumen_dia.configure(text=f"Resumen del día ({fecha_obj})")
+
         movs = [
-            m for m in self.movimientos_mes if str(m.get("fecha_movimiento")) == self.fecha_seleccionada
+            m
+            for m in self.movimientos_mes
+            if isinstance(m, dict) and str(m.get("fecha_movimiento", ""))[:10] == fecha_obj
         ]
 
-        ing = sum(float(m.get("monto", 0)) for m in movs if m.get("tipo") == "INGRESO")
-        gas = sum(float(m.get("monto", 0)) for m in movs if m.get("tipo") == "GASTO")
-        aho = sum(float(m.get("monto", 0)) for m in movs if m.get("tipo") == "AHORRO")
+        def _monto(m: dict) -> float:
+            try:
+                return float(m.get("monto") or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        ing = sum(_monto(m) for m in movs if m.get("tipo") == "INGRESO")
+        gas = sum(_monto(m) for m in movs if m.get("tipo") == "GASTO")
+        aho = sum(_monto(m) for m in movs if m.get("tipo") == "AHORRO")
         bal = ing - gas - aho
 
         self.lbl_dia_reg.configure(text=f"Registros del día\n{len(movs)}")
@@ -887,10 +908,12 @@ class AppFinanzas(ctk.CTk):
         if not movs:
             self.lbl_mov_fecha.configure(text="No hay movimientos registrados para este día.")
         else:
-            lineas = [
-                f"• {m.get('tipo')} — {m.get('categoria_nombre')}: {fmt_moneda(float(m.get('monto', 0)))} ({m.get('descripcion')})"
-                for m in movs
-            ]
+            lineas = []
+            for m in movs:
+                tipo = str(m.get("tipo") or "MOV")
+                cat = m.get("categoria_nombre") or m.get("categoria") or "Sin categoría"
+                desc = m.get("descripcion") or ""
+                lineas.append(f"• {tipo} — {cat}: {fmt_moneda(_monto(m))} ({desc})")
             self.lbl_mov_fecha.configure(text="\n".join(lineas))
 
     def render_historial(self):

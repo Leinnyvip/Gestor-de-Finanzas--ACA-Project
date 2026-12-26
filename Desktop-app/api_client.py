@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 import requests
 
@@ -13,9 +15,14 @@ class ApiClient:
         self.token: str | None = None
         self.id_usuario: int | None = None
         self.usuario_nombre: str = ""
+        self.session = requests.Session()
 
     def _headers(self) -> dict:
-        headers = {"Content-Type": "application/json"}
+        headers = {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+        }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
@@ -24,20 +31,40 @@ class ApiClient:
         self.token = None
         self.id_usuario = None
         self.usuario_nombre = ""
+        if hasattr(self, "session") and self.session is not None:
+            self.session.cookies.clear()
 
-    def _extraer_usuario(self, data: dict, fallback_email: str) -> tuple[int | None, str]:
+    @staticmethod
+    def _decodificar_jwt_payload(token: str | None) -> dict:
+        if not token or token.count(".") != 2:
+            return {}
+        try:
+            parte = token.split(".")[1]
+            parte += "=" * (-len(parte) % 4)
+            raw = base64.urlsafe_b64decode(parte.encode("utf-8"))
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _extraer_usuario(
+        self, data: dict, fallback_email: str, token: str | None = None
+    ) -> tuple[int | None, str]:
         candidatos = [data]
         for clave in ("usuario", "user", "data"):
             interno = data.get(clave)
             if isinstance(interno, dict):
                 candidatos.append(interno)
+        jwt_data = self._decodificar_jwt_payload(token)
+        if jwt_data:
+            candidatos.append(jwt_data)
 
         user_id = None
         nombre = ""
 
         for obj in candidatos:
             if user_id is None:
-                for k in ("id_usuario", "user_id", "id"):
+                for k in ("id_usuario", "user_id", "usuario_id", "sub", "id"):
                     val = obj.get(k)
                     if val is not None:
                         try:
@@ -57,9 +84,10 @@ class ApiClient:
     def login(self, email: str, password: str) -> tuple[bool, dict | str]:
         self.logout()
         try:
-            resp = requests.post(
+            resp = self.session.post(
                 f"{self.base_url}/api/login",
                 json={"correo": email, "password": password},
+                headers={"Content-Type": "application/json", "Cache-Control": "no-cache"},
                 timeout=25,
             )
             if resp.status_code == 200:
@@ -68,7 +96,7 @@ class ApiClient:
                     return False, "Respuesta de login inválida."
 
                 token = data.get("access_token") or data.get("token")
-                user_id, nombre = self._extraer_usuario(data, email)
+                user_id, nombre = self._extraer_usuario(data, email, token=token)
 
                 if not token and user_id is None:
                     return False, "El backend no devolvió sesión válida."
@@ -85,7 +113,7 @@ class ApiClient:
     def obtener_categorias(self, tipo: str | None = None) -> tuple[bool, list | str]:
         params = {"tipo": tipo.upper()} if tipo else {}
         try:
-            resp = requests.get(
+            resp = self.session.get(
                 f"{self.base_url}/api/categorias",
                 params=params,
                 headers=self._headers(),
@@ -115,7 +143,7 @@ class ApiClient:
             params["fecha"] = fecha
 
         try:
-            resp = requests.get(
+            resp = self.session.get(
                 f"{self.base_url}/api/movimientos",
                 params=params,
                 headers=self._headers(),
@@ -150,7 +178,7 @@ class ApiClient:
             "fecha_movimiento": fecha_movimiento,
         }
         try:
-            resp = requests.post(
+            resp = self.session.post(
                 f"{self.base_url}/api/movimientos",
                 json=payload,
                 headers=self._headers(),
